@@ -15656,6 +15656,7 @@ async function accApi(accion, body){
 async function modalAccesos(d){
   S.acc = {derby: d.id, datos: null};
   modal(`<h3>Accesos de ${esc(d.nombre)}</h3><p class="small muted" style="margin:0">Tú decides cuántos celulares puede usar cada partido con su código. Si alguien más intenta entrar con el mismo código cuando ya se llenó, no puede, y aquí te sale el aviso.</p><div id="acc-body"><p class="muted">Cargando…</p></div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cerrar</button></div>`);
+  const m = $('#modal-root .modal'); if(m){ m.style.width = 'min(1040px, calc(100vw - 24px))'; m.style.maxWidth = 'none'; }
   await accCargar();
 }
 async function accCargar(){

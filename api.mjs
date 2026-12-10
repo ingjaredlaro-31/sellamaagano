@@ -65,19 +65,147 @@ async function respaldo(e) {
   await cambiar(x => { if (x.respaldo === k) return false; x.respaldo = k; });
 }
 
+/* ---------- quién puede ver qué ----------
+   administrador: todo · partido o pantalla con acceso: su derby completo · los demás: solo nombres de derbis */
+function stub(v) {
+  const o = { stub: true, partidos: [] };
+  for (const [k, x] of Object.entries(v || {})) {
+    if (x === null || ["string", "number", "boolean"].includes(typeof x)) o[k] = x;
+    else if (Array.isArray(x)) o[k] = [];
+  }
+  delete o.notas; delete o.inscripcion; delete o.casa;
+  return o;
+}
 async function apiTodo(req, url) {
   const { e } = await leer();
   const adm = (await esAdmin(req, e)) === true;
+  const acc = adm ? null : await accesoDe(req, e);
   const desde = parseInt(url.searchParams.get("rev") || "0", 10) || 0;
   const ver = p => adm || !p.startsWith("privado/");
-  if (!desde || desde > e.rev) {
-    const docs = {}; for (const [p, v] of Object.entries(e.docs)) if (ver(p)) docs[p] = v;
-    return J({ rev: e.rev, completo: true, docs });
+  const vista = (p, v) => {
+    if (adm || !p.startsWith("derbis/")) return v;
+    return acc && acc.ok && p === "derbis/" + acc.d ? v : stub(v);
+  };
+  const extra = acc && !acc.ok && acc.revocado ? { acceso: "revocado", motivo: acc.motivo } : acc && acc.ok ? { acceso: "ok" } : {};
+  // si cambió el nivel de acceso, mandar todo completo
+  const nivel = adm ? "admin" : acc && acc.ok ? "acc:" + acc.d : "pub";
+  const completo = !desde || desde > e.rev || url.searchParams.get("nivel") !== nivel;
+  if (completo) {
+    const docs = {}; for (const [p, v] of Object.entries(e.docs)) if (ver(p)) docs[p] = vista(p, v);
+    return J({ rev: e.rev, completo: true, docs, nivel, ...extra });
   }
   const docs = {}, borrados = [];
-  for (const [p, r] of Object.entries(e.revs)) if (r > desde && p in e.docs && ver(p)) docs[p] = e.docs[p];
+  for (const [p, r] of Object.entries(e.revs)) if (r > desde && p in e.docs && ver(p)) docs[p] = vista(p, e.docs[p]);
   for (const [p, r] of Object.entries(e.borr)) if (r > desde && ver(p)) borrados.push(p);
-  return J({ rev: e.rev, docs, borrados });
+  return J({ rev: e.rev, docs, borrados, nivel, ...extra });
+}
+
+/* ---------- accesos de partidos y pantalla (con cupo de dispositivos) ---------- */
+const accStore = () => getStore({ name: "sellamaagano-accesos", consistency: "strong" });
+const kA = (d, p) => "a/" + d + "/" + p;
+const CUPO_PARTIDO = 2, CUPO_PANTALLA = 3;
+function codigoPartido(p) {
+  if (p.codigo) return String(p.codigo);
+  let h = 7; for (const c of String(p.id)) h = (h * 33 + c.charCodeAt(0)) >>> 0;
+  return String(1000 + h % 9000);
+}
+async function accesoDe(req, e) {
+  const t = req.headers.get("x-acceso");
+  if (!t) return null;
+  const c = await cfgVivo();
+  const s = await leerSesion(c, t);
+  if (!s || !s.d) return { ok: false, revocado: true, motivo: "sesion" };
+  const der = e.docs["derbis/" + s.d];
+  if (!der) return { ok: false, revocado: true, motivo: "sin-derby" };
+  if (s.t === "partido" && !(der.partidos || []).some(p => p.id === s.p)) return { ok: false, revocado: true, motivo: "sin-partido" };
+  const st = accStore();
+  const a = await st.get(kA(s.d, s.t === "pantalla" ? "_pantalla" : s.p), { type: "json" });
+  if (!a || a.bloqueado) return { ok: false, revocado: true, motivo: "bloqueado" };
+  const di = (a.disps || []).find(x => x.id === s.disp);
+  if (!di) return { ok: false, revocado: true, motivo: "liberado" };
+  if (Date.now() - (di.ultima || 0) > 4 * 60000) { di.ultima = Date.now(); try { await st.setJSON(kA(s.d, s.t === "pantalla" ? "_pantalla" : s.p), a); } catch {} }
+  return { ok: true, d: s.d, t: s.t, p: s.p };
+}
+const MOT_ACC = {
+  "codigo": "Código no encontrado en ese derby. Revísalo con el administrador.",
+  "lleno": "Ya se usaron todos los accesos de este partido. Pide al administrador que te dé uno.",
+  "bloqueado": "El administrador bloqueó este acceso.",
+  "sin-pantalla": "El administrador todavía no activa la pantalla de este derby."
+};
+async function accesoEntrar(req, context) {
+  let b; try { b = await req.json(); } catch { b = {}; }
+  const tipo = b.tipo === "pantalla" ? "pantalla" : "partido";
+  const d = String(b.derby || ""), cod = String(b.codigo || "").replace(/\D/g, ""), disp = String(b.disp || "").slice(0, 80);
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(d) || disp.length < 16 || !cod) return J({ ok: false, mensaje: MOT_ACC.codigo }, 400);
+  const { e } = await leer();
+  const der = e.docs["derbis/" + d];
+  if (!der) return J({ ok: false, mensaje: MOT_ACC.codigo }, 404);
+  const st = accStore();
+  let pid = "_pantalla", cupo = CUPO_PANTALLA, nombre = "Pantalla";
+  if (tipo === "partido") {
+    const p = (der.partidos || []).find(x => codigoPartido(x) === cod);
+    if (!p) return J({ ok: false, mensaje: MOT_ACC.codigo }, 403);
+    pid = p.id; nombre = p.nombre;
+  }
+  const g = geoDe(req, context);
+  for (let i = 0; i < 6; i++) {
+    const r = await st.getWithMetadata(kA(d, pid), { type: "json" });
+    const a = r ? r.data : { disps: [], cupo: tipo === "partido" ? CUPO_PARTIDO : CUPO_PANTALLA };
+    if (tipo === "pantalla" && (!r || !a.codigo)) return J({ ok: false, mensaje: MOT_ACC["sin-pantalla"] }, 403);
+    if (tipo === "pantalla" && a.codigo !== cod) return J({ ok: false, mensaje: MOT_ACC.codigo }, 403);
+    cupo = a.cupo ?? cupo;
+    let motivo = "";
+    if (a.bloqueado) motivo = "bloqueado";
+    let di = (a.disps || []).find(x => x.id === disp);
+    if (!motivo && !di && (a.disps || []).length >= cupo) motivo = "lleno";
+    if (motivo) {
+      a.intentos = [...(a.intentos || []), { f: Date.now(), info: String(b.info || "").slice(0, 120), ...g }].slice(-8);
+    } else {
+      if (!di) { di = { id: disp, primera: Date.now() }; a.disps = [...(a.disps || []), di]; }
+      Object.assign(di, { info: String(b.info || "").slice(0, 120), ultima: Date.now(), ...g });
+    }
+    const w = await st.setJSON(kA(d, pid), a, r ? { onlyIfMatch: r.etag } : { onlyIfNew: true });
+    if (w && w.modified === false) continue;
+    if (motivo) return J({ ok: false, mensaje: MOT_ACC[motivo] }, 403);
+    const c = await cfgVivo();
+    const token = await tokenSesion(c, { t: tipo, d, p: pid, disp, exp: Date.now() + 120 * 86400000 });
+    return J({ ok: true, token, pid, nombre });
+  }
+  return J({ ok: false, mensaje: "Intenta de nuevo." }, 503);
+}
+async function accesoAdmin(req, accion) {
+  if (!(await adminDe(req))) return J({ error: "permiso" }, 403);
+  const url = new URL(req.url);
+  let b = {}; if (req.method === "POST") { try { b = await req.json(); } catch {} }
+  const d = String(b.derby || url.searchParams.get("derby") || "");
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(d)) return J({ error: "derby" }, 400);
+  const st = accStore();
+  if (accion === "lista") {
+    const { blobs } = await st.list({ prefix: "a/" + d + "/" });
+    const out = {};
+    await Promise.all(blobs.map(async x => { out[x.key.split("/")[2]] = await st.get(x.key, { type: "json" }); }));
+    return J({ ok: true, accesos: out, cupoPartido: CUPO_PARTIDO, cupoPantalla: CUPO_PANTALLA });
+  }
+  if (accion === "accion") {
+    const pid = String(b.pid || "");
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(pid)) return J({ error: "pid" }, 400);
+    for (let i = 0; i < 6; i++) {
+      const r = await st.getWithMetadata(kA(d, pid), { type: "json" });
+      const a = r ? r.data : { disps: [], cupo: pid === "_pantalla" ? CUPO_PANTALLA : CUPO_PARTIDO };
+      if (b.accion === "cupo") a.cupo = Math.max(0, Math.min(50, parseInt(b.n, 10) || 0));
+      if (b.accion === "liberar") a.disps = (a.disps || []).filter(x => x.id !== b.disp);
+      if (b.accion === "liberar-todos") { a.disps = []; a.intentos = []; }
+      if (b.accion === "bloquear") a.bloqueado = true;
+      if (b.accion === "desbloquear") a.bloqueado = false;
+      if (b.accion === "codigo") a.codigo = String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000));
+      if (b.accion === "limpiar-intentos") a.intentos = [];
+      const w = await st.setJSON(kA(d, pid), a, r ? { onlyIfMatch: r.etag } : { onlyIfNew: true });
+      if (w && w.modified === false) continue;
+      return J({ ok: true, acceso: a });
+    }
+    return J({ error: "ocupado" }, 503);
+  }
+  return J({ error: "accion" }, 404);
 }
 
 async function apiDoc(req, url) {
@@ -89,6 +217,7 @@ async function apiDoc(req, url) {
     if (txt.length > MAX_DOC) return J({ error: "grande" }, 413);
     try { cuerpo = JSON.parse(txt); } catch { return J({ error: "json" }, 400); }
     if (!cuerpo || typeof cuerpo !== "object") return J({ error: "json" }, 400);
+    if (cuerpo.stub) return J({ error: "incompleto" }, 413);
   } else if (req.method !== "DELETE") return J({ error: "metodo" }, 405);
   let negado = false;
   const { e } = await cambiar(async x => {
@@ -485,6 +614,8 @@ export default async (req, context) => {
       const v = c.venta && c.venta.activa ? c.venta : null;
       return J({ ok: true, activo: !!(ev && v), evento: ev, venta: v, enLinea: !!(c.servidor && c.servidor.listo) }, 200, { "cache-control": "public, max-age=30" });
     }
+    if (ruta === "acceso/entrar" && req.method === "POST") return await accesoEntrar(req, context);
+    if (ruta.startsWith("acceso/admin/")) return await accesoAdmin(req, ruta.slice(13));
     if (ruta === "vivo/entrar" && req.method === "POST") return await vivoEntrar(req, context);
     if (ruta === "vivo/latido" && req.method === "POST") return await vivoLatido(req, context);
     if (ruta === "vivo/salir" && req.method === "POST") return await vivoSalir(req);

@@ -7,7 +7,7 @@ export const config = { path: "/api/*" };
 /* ============================== utilidades ============================== */
 const NOCACHE = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const J = (o, s = 200, h = {}) => new Response(JSON.stringify(o), { status: s, headers: { ...NOCACHE, ...h } });
-const RUTA = /^(ajustes\/(general|fondos)|derbis\/[A-Za-z0-9_-]{1,80}|privado\/agenda)$/;
+const RUTA = /^(ajustes\/(general|fondos|patrocinios)|derbis\/[A-Za-z0-9_-]{1,80}|privado\/agenda)$/;
 const MAX_DOC = 5 * 1024 * 1024;
 const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
@@ -67,6 +67,14 @@ async function respaldo(e) {
 
 /* ---------- quién puede ver qué ----------
    administrador: todo · partido o pantalla con acceso: su derby completo · los demás: solo nombres de derbis */
+const claveNombre = n => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// derbis anteriores del mismo partido (para su historial): sin caja ni notas
+function histDoc(v) {
+  const o = { ...v, hist: true };
+  delete o.caja; delete o.notas; delete o.cotejoPub; delete o.bitacora;
+  o.partidos = (v.partidos || []).map(p => ({ id: p.id, nombre: p.nombre, gallos: (p.gallos || []).map(g => ({ id: g.id, anillo: g.anillo, peso: g.peso, color: g.color })) }));
+  return o;
+}
 function stub(v) {
   const o = { stub: true, partidos: [] };
   for (const [k, x] of Object.entries(v || {})) {
@@ -84,7 +92,9 @@ async function apiTodo(req, url) {
   const ver = p => adm || !p.startsWith("privado/");
   const vista = (p, v) => {
     if (adm || !p.startsWith("derbis/")) return v;
-    return acc && acc.ok && p === "derbis/" + acc.d ? v : stub(v);
+    if (acc && acc.ok && p === "derbis/" + acc.d) return v;
+    if (acc && acc.ok && acc.nk && (v.partidos || []).some(x => claveNombre(x.nombre) === acc.nk)) return histDoc(v);
+    return stub(v);
   };
   const extra = acc && !acc.ok && acc.revocado ? { acceso: "revocado", motivo: acc.motivo } : acc && acc.ok ? { acceso: "ok" } : {};
   // si cambió el nivel de acceso, mandar todo completo
@@ -124,7 +134,8 @@ async function accesoDe(req, e) {
   const di = (a.disps || []).find(x => x.id === s.disp);
   if (!di) return { ok: false, revocado: true, motivo: "liberado" };
   if (Date.now() - (di.ultima || 0) > 4 * 60000) { di.ultima = Date.now(); try { await st.setJSON(kA(s.d, s.t === "pantalla" ? "_pantalla" : s.p), a); } catch {} }
-  return { ok: true, d: s.d, t: s.t, p: s.p };
+  const yo = s.t === "partido" ? (der.partidos || []).find(p => p.id === s.p) : null;
+  return { ok: true, d: s.d, t: s.t, p: s.p, nk: yo ? claveNombre(yo.nombre) : "" };
 }
 const MOT_ACC = {
   "codigo": "Código no encontrado en ese derby. Revísalo con el administrador.",
@@ -616,6 +627,16 @@ export default async (req, context) => {
     }
     if (ruta === "acceso/entrar" && req.method === "POST") return await accesoEntrar(req, context);
     if (ruta.startsWith("acceso/admin/")) return await accesoAdmin(req, ruta.slice(13));
+    if (ruta === "vivo/pantalla" && req.method === "POST") {
+      const { e } = await leer();
+      const adm = (await esAdmin(req, e)) === true;
+      const acc = adm ? null : await accesoDe(req, e);
+      if (!adm && !(acc && acc.ok && acc.t === "pantalla")) return J({ ok: false }, 403);
+      const c = await cfgVivo();
+      const srv = c.servidor && c.servidor.id && c.servidor.listo ? c.servidor : null;
+      if (!srv) return J({ ok: true, servidor: false });
+      return J({ ok: true, servidor: true, url: (env("VIVO_ESQUEMA") || "https") + "://" + srv.host + "/envivo/index.m3u8", jwt: await jwt(c, { sub: "pantalla", iat: ahoraS(), exp: ahoraS() + 300, mediamtx_permissions: [{ action: "read", path: "envivo" }] }) });
+    }
     if (ruta === "vivo/entrar" && req.method === "POST") return await vivoEntrar(req, context);
     if (ruta === "vivo/latido" && req.method === "POST") return await vivoLatido(req, context);
     if (ruta === "vivo/salir" && req.method === "POST") return await vivoSalir(req);

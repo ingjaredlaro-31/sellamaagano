@@ -79,6 +79,22 @@ main{flex:1;width:100%;max-width:1100px;margin:0 auto;padding:20px 16px 32px}
 .bajo{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:14px}
 .bajo h2{font-family:var(--f-d);margin:0;font-size:1.5rem;letter-spacing:.03em;text-transform:uppercase}
 .bajo p{margin:0;color:var(--muted);font-size:.9rem}
+.compra{max-width:420px;margin:18px auto 0;background:var(--panel);border:1px solid rgba(224,182,90,.45);border-radius:18px;padding:20px 20px 18px;position:relative;overflow:hidden}
+.compra::before{content:"";position:absolute;inset:0 0 auto 0;height:4px;background:linear-gradient(90deg,var(--rojo) 50%,var(--verde) 50%)}
+.compra .ey{color:var(--oro);font-weight:800;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase}
+.compra h2{font-family:var(--f-d);font-size:1.7rem;margin:4px 0 2px;text-transform:uppercase;letter-spacing:.02em;line-height:1.05}
+.compra .ev{color:var(--muted);margin:0 0 10px}
+.compra .precio{font-family:var(--f-d);font-size:2.4rem;color:var(--oro);line-height:1;margin:6px 0 12px}
+.compra .precio small{font-family:var(--f);font-size:.75rem;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;font-weight:700;margin-right:8px}
+.compra ol{list-style:none;counter-reset:p;margin:0;padding:0;display:grid;gap:10px}
+.compra li{counter-increment:p;position:relative;padding:10px 12px 10px 46px;background:var(--panel-2);border:1px solid var(--line);border-radius:12px}
+.compra li::before{content:counter(p);position:absolute;left:10px;top:10px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--oro);color:#1b1404;font-weight:800}
+.compra li > b{display:block;margin-bottom:4px}
+.pf{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}
+.pf span{font-size:.7rem;font-weight:700;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;min-width:50px}
+.pf b{flex:1;min-width:0;word-break:break-all;font-variant-numeric:tabular-nums}
+.btn.wa{background:#1f7a45;border-color:transparent;color:#fff;width:100%;margin-top:6px}
+.compra .nt{font-size:.85rem;color:var(--muted);margin:10px 0 0}
 footer{text-align:center;color:var(--muted);font-size:.78rem;padding:16px 16px calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 @media (max-width:560px){ .top b{font-size:1.05rem} .ctrl input[type=range]{display:none} main{padding:12px 10px 24px} .marco{border-radius:10px} }
 </style>
@@ -106,6 +122,7 @@ footer{text-align:center;color:var(--muted);font-size:.78rem;padding:16px 16px c
     <p class="nota" style="margin-top:12px"><a href="./" style="color:var(--muted)">← Regresar al inicio</a></p>
     <p class="nota">¿No tienes boleto? Pídelo por WhatsApp al <a href="https://wa.me/529181255735?text=Hola%2C%20quiero%20un%20boleto%20para%20ver%20el%20evento%20en%20vivo" target="_blank" rel="noopener">918-125-5735</a></p>
   </section>
+  <section class="compra" id="compra" hidden></section>
 
   <section id="v-player" hidden>
     <div class="marco" id="marco">
@@ -158,12 +175,12 @@ async function api(ruta, cuerpo){
 /* ---------- pantallas ---------- */
 function verLogin(msg){
   pararTodo();
-  $('#v-player').hidden = true; $('#v-login').hidden = false; $('#quien').hidden = true;
+  $('#v-player').hidden = true; $('#v-login').hidden = false; $('#quien').hidden = true; if($('#compra').innerHTML) $('#compra').hidden = false;
   $('#l-err').textContent = msg || '';
   if(S.usuario) $('#l-u').value = S.usuario;
 }
 function verPlayer(){
-  $('#v-login').hidden = true; $('#v-player').hidden = false; $('#quien').hidden = false;
+  $('#v-login').hidden = true; $('#compra').hidden = true; $('#v-player').hidden = false; $('#quien').hidden = false;
   $('#q-u').textContent = '🎟️ ' + S.usuario;
   ponerMarca(); clearInterval(S.marcaT); S.marcaT = setInterval(moverMarca, 5000); moverMarca();
 }
@@ -289,8 +306,38 @@ document.addEventListener('visibilitychange', function(){ if(!document.hidden &&
 window.addEventListener('online', function(){ if(S.activo) latido(); });
 iconos();
 
+
+/* ---------- anuncio de compra ---------- */
+function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function money(n){ return '$' + Math.round(n||0).toLocaleString('es-MX'); }
+async function anuncio(){
+  var el = $('#compra');
+  try{
+    var r = await fetch('/api/vivo/anuncio', {cache:'no-store'}); var a = await r.json();
+    if(!a.activo){ el.hidden = true; return; }
+    var ev = a.evento, v = a.venta, d = String(v.whatsapp||'').replace(/\D/g,''); if(d.length === 10) d = '52' + d;
+    var fila = function(et, val){ return val ? '<div class="pf"><span>'+esc(et)+'</span><b>'+esc(val)+'</b><button class="btn sm" data-copiar="'+esc(String(val).replace(/\s/g,''))+'">Copiar</button></div>' : ''; };
+    var msg = 'Hola, quiero mi entrada para ver *' + ev.nombre + '* en vivo.' + (ev.precio ? ' Ya deposité ' + money(ev.precio) + '.' : '') + ' Te mando mi comprobante. Mi nombre es: ';
+    el.innerHTML = '<div class="ey">' + (a.enLinea ? '● En vivo ahora' : '🎟️ Venta de entradas') + '</div><h2>Compra tu entrada al Palenque LIVE</h2>'
+      + '<p class="ev"><b>' + esc(ev.nombre) + '</b>' + (ev.cuando ? ' · ' + esc(ev.cuando) : '') + '</p>'
+      + (ev.precio ? '<div class="precio"><small>Entrada</small>' + money(ev.precio) + '</div>' : '')
+      + '<ol><li><b>Deposita</b>' + ((v.banco||v.titular) ? '<div style="color:var(--muted);font-size:.9rem">' + esc([v.banco, v.titular].filter(Boolean).join(' · ')) + '</div>' : '')
+      + fila('Cuenta', v.cuenta) + fila('CLABE', v.clabe) + fila('Tarjeta', v.tarjeta) + (v.oxxo ? '<div class="pf"><span>Otra</span><b>' + esc(v.oxxo) + '</b></div>' : '') + '</li>'
+      + '<li><b>Manda tu comprobante por WhatsApp</b>' + (d ? '<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + d + '?text=' + encodeURIComponent(msg) + '">WhatsApp ' + esc(v.whatsapp) + '</a>' : '') + '</li>'
+      + '<li><b>Recibe tu usuario y contraseña</b><span style="color:var(--muted);font-size:.9rem">Verificamos tu pago y te lo mandamos. Entra aquí arriba.</span></li></ol>'
+      + (v.nota ? '<p class="nt">' + esc(v.nota) + '</p>' : '');
+    el.hidden = $('#v-login').hidden;
+  }catch(e){ el.hidden = true; }
+}
+document.addEventListener('click', async function(e){
+  var b = e.target.closest('[data-copiar]'); if(!b) return;
+  try{ await navigator.clipboard.writeText(b.dataset.copiar); b.textContent = '¡Copiado!'; }catch(_){ b.textContent = b.dataset.copiar; }
+  setTimeout(function(){ b.textContent = 'Copiar'; }, 1800);
+});
+
 /* ---------- inicio ---------- */
 if(S.token) iniciar(); else verLogin('');
+anuncio(); setInterval(anuncio, 60000);
 })();
 </script>
 </body>

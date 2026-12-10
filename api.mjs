@@ -627,6 +627,30 @@ export default async (req, context) => {
     }
     if (ruta === "acceso/entrar" && req.method === "POST") return await accesoEntrar(req, context);
     if (ruta.startsWith("acceso/admin/")) return await accesoAdmin(req, ruta.slice(13));
+    if (ruta.startsWith("foto/")) {
+      const gid = ruta.slice(5);
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(gid)) return J({ error: "ruta" }, 400);
+      const st = getStore({ name: "sellamaagano-fotos", consistency: "strong" });
+      if (req.method === "GET") {
+        const f = await st.get(gid, { type: "json" });
+        if (!f || !f.img) return new Response("no", { status: 404, headers: { "cache-control": "no-store" } });
+        const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(f.img);
+        if (!m) return new Response("no", { status: 404 });
+        const larga = "public, max-age=31536000, immutable";
+        return new Response(Buffer.from(m[2], "base64"), { headers: { "content-type": m[1], "cache-control": larga, "netlify-cdn-cache-control": larga } });
+      }
+      if (!(await adminDe(req))) return J({ error: "permiso" }, 403);
+      if (req.method === "DELETE") { await st.delete(gid); return J({ ok: true }); }
+      if (req.method === "PUT") {
+        const txt = await req.text();
+        if (txt.length > 600000) return J({ error: "grande" }, 413);
+        let b; try { b = JSON.parse(txt); } catch { return J({ error: "json" }, 400); }
+        if (!/^data:image\/(jpeg|png|webp);base64,/.test(b.img || "")) return J({ error: "imagen" }, 400);
+        await st.setJSON(gid, { img: b.img, v: String(b.v || ""), f: Date.now() });
+        return J({ ok: true });
+      }
+      return J({ error: "metodo" }, 405);
+    }
     if (ruta === "vivo/pantalla" && req.method === "POST") {
       const { e } = await leer();
       const adm = (await esAdmin(req, e)) === true;

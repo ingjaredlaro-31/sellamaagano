@@ -344,7 +344,7 @@ tr.click:hover td{background:var(--surface-3)}
 .camp-logo{width:84px;height:84px;border-radius:50%;flex:none}
 .hero h1{font-size:clamp(2.6rem,8vw,5rem);font-weight:800;letter-spacing:.05em;text-transform:uppercase;line-height:.92;text-shadow:0 4px 24px rgba(0,0,0,.5);margin-top:10px}
 .hero .lema{font-family:var(--f-display);font-weight:700;letter-spacing:.34em;text-transform:uppercase;color:var(--gold-2);font-size:.85rem}
-.hero .pal{margin-top:10px;font-size:1.05rem;opacity:.92;text-shadow:0 2px 8px rgba(0,0,0,.5)}
+.hero .pal{margin:12px auto 0;max-width:760px;font-family:var(--f-display);font-weight:700;font-size:clamp(1.15rem,2.6vw,1.7rem);line-height:1.15;letter-spacing:.03em;text-transform:uppercase;text-wrap:balance;text-shadow:0 2px 10px rgba(0,0,0,.6)}
 .accesos{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:-64px;padding-inline:clamp(0px,3vw,40px);position:relative;z-index:2}
 .acceso{display:flex;flex-direction:column;gap:14px;position:relative;overflow:hidden;padding:22px}
 .acceso::before{content:'';position:absolute;inset:0 0 auto 0;height:5px}
@@ -13428,7 +13428,7 @@ function ponerTema(t){ try{ localStorage.setItem('sellamaagano-tema', t); }catch
 aplicarTema();
 /* ============================== estado ============================== */
 const AJ_DEF = {
-  app:'SE LLAMA A GANO', palenque:'Mi Palenque', organizador:'', logo:'', ladoA:'Rojo', ladoB:'Verde',
+  app:'SE LLAMA A GANO', palenque:'Mi Palenque', frase:'Programa oficial de cotejo 2026, lo más actualizado y perrón de la Costa de Chiapas', lemaPortada:'Cotejador de palenques de gallos', organizador:'', logo:'', ladoA:'Rojo', ladoB:'Verde',
   colorA:'#c62828', colorB:'#1f7a45', unidad:'g', grande:false, pie:'', moneda:'$',
   propNombre:'Ing. Francisco Jared Lara Rodríguez', propTel:'918-125-5735', adminUsuario:'', adminHash:''
 };
@@ -13528,6 +13528,7 @@ function btnGuardar(){
 }
 function marcarGuardado(){ S.guardadoEn = Date.now(); const el = $('#guardado'); if(el) el.innerHTML = ICON.check + ' Guardado ' + new Date(S.guardadoEn).toLocaleTimeString('es-MX',{hour:'numeric',minute:'2-digit'}); }
 function guardarDerby(d){
+  if(d && d.stub){ toast('Este derby todavía no termina de cargar. Revisa la señal.'); return; }
   marcarGuardado();
   d.actualizado = Date.now(); S.derbis[d.id] = d;
   guardarLocal(); queueWrite('derbis/'+d.id, d);
@@ -13919,8 +13920,10 @@ function renderNow(){
   let html = '';
   renderQuien();
   const pt = enPantalla(); document.body.classList.toggle('pt-on', pt);
-  if(pt) html = vPantalla(derbyPantalla());
+  if(pt && derbyPantalla() && derbyPantalla().stub) html = `<div class="card empty">${emblema()}<h2>Cargando pantalla…</h2></div>`;
+  else if(pt) html = vPantalla(derbyPantalla());
   else if(!S.rol) html = vPortada();
+  else if(S.rol.tipo==='partido' && S.derbis[S.rol.derby] && S.derbis[S.rol.derby].stub) html = `<div class="card empty">${emblema()}<h2>Cargando tus peleas…</h2><p>Se necesita señal la primera vez.</p></div>`;
   else if(S.rol.tipo==='partido'){ const r = rolPartido(); html = r ? vMiPartido(r.d, r.p) : `<div class="card empty">${emblema()}<h2>Ese partido ya no está en el derby</h2><p>Puede que el administrador lo haya quitado o borrado el derby.</p><button class="btn pri" data-act="salir">Volver al inicio</button></div>`; }
   else if(S.vista==='derbis') html = vDerbis();
   else if(S.vista==='ajustes') html = vAjustes();
@@ -14022,7 +14025,7 @@ function vPartidos(d){
   const pagados = d.partidos.filter(p=>p.pagado).length;
   const enPelea = gallosEnPelea(d);
   let h = `<div class="head"><div><div class="eyebrow">${esc(d.nombre)}</div><h2>Partidos y gallos</h2><p>Registra cada partido con sus gallos y pesos. Pesos en ${uPeso()}${S.ajustes.unidad==='g' ? ' (también acepta kilos, por ejemplo 2.15)' : ' (ejemplo: 4.08 = 4 libras 8 onzas)'}.</p></div>
-    <div class="row">${btnGuardar()}<button class="btn" data-act="qr-abrir">${ICON.qr} Buscar gallo</button><button class="btn" data-act="etiquetas">${ICON.dl} Etiquetas QR</button><button class="btn" data-act="importar">${ICON.up} Pegar lista</button><button class="btn pri" data-act="add-partido">${ICON.plus} Agregar partido</button></div></div>
+    <div class="row">${btnGuardar()}<button class="btn" data-act="qr-abrir">${ICON.qr} Buscar gallo</button><button class="btn" data-act="etiquetas">${ICON.dl} Etiquetas QR</button><button class="btn" data-act="importar">${ICON.up} Pegar lista</button>${EN_NUBE?`<button class="btn" data-act="accesos">${ICON.llave} Accesos</button>`:''}<button class="btn pri" data-act="add-partido">${ICON.plus} Agregar partido</button></div></div>
   <div class="stats">
     <div class="stat"><b>${d.partidos.length}</b><span>Partidos</span></div>
     <div class="stat"><b>${ng}</b><span>Gallos</span></div>
@@ -14295,6 +14298,8 @@ function vAjustes(){
   <div class="card"><div class="sec-h"><span class="sec-ic">${ICON.derbis}</span><h3>Tu palenque</h3></div><div class="fields">
     <label class="f"><span>Nombre de la app</span><input type="text" id="a-app" data-aset="app" value="${esc(a.app)}"></label>
     <label class="f"><span>Nombre del palenque o evento</span><input type="text" id="a-pal" data-aset="palenque" value="${esc(a.palenque)}"></label>
+    <label class="f"><span>Texto chico de la portada (dorado)</span><input type="text" id="a-lp" data-aset="lemaPortada" value="${esc(a.lemaPortada ?? AJ_DEF.lemaPortada)}"></label>
+    <label class="f"><span>Frase de la portada (debajo del logo)</span><input type="text" id="a-fr" data-aset="frase" value="${esc(a.frase ?? AJ_DEF.frase)}" placeholder="${esc(AJ_DEF.frase)}"></label>
     <label class="f"><span>Organizador / empresa</span><input type="text" id="a-org" data-aset="organizador" value="${esc(a.organizador)}"></label>
     <label class="f"><span>Símbolo de moneda</span><input type="text" id="a-mon" data-aset="moneda" value="${esc(a.moneda)}" style="max-width:100px"></label>
   </div>
@@ -14480,7 +14485,7 @@ function vPortada(){
       <p class="err" id="pa-err" role="alert"></p><button class="btn ok lg" data-act="login-partido">Ver mis peleas y puntos</button>`
     : `<p class="muted" style="margin:0">Todavía no hay derbis abiertos.</p>`;
   return `<div class="portada">
-    <section class="hero"><div class="hf a" aria-hidden="true"></div><div class="hf b" aria-hidden="true"></div><div><img class="hero-logo" src="${esc(marcaUI())}" alt="${esc(a.app||AJ_DEF.app)}"><div class="lema">Cotejador de palenques de gallos</div><div class="pal">${esc(a.palenque||'')}</div></div></section>
+    <section class="hero"><div class="hf a" aria-hidden="true"></div><div class="hf b" aria-hidden="true"></div><div><img class="hero-logo" src="${esc(marcaUI())}" alt="${esc(a.app||AJ_DEF.app)}"><div class="lema">${esc(a.lemaPortada ?? AJ_DEF.lemaPortada)}</div><div class="pal">${esc(a.frase ?? AJ_DEF.frase)}</div></div></section>
     <div class="accesos">${anuncioHTML()}
       <div class="card acceso adm"><div class="sec-h"><span class="sec-ic">${ICON.llave}</span><h3>Administrador</h3></div>${adm}</div>
       <div class="card acceso par"><div class="sec-h"><span class="sec-ic">${ICON.partidos}</span><h3>Soy partido</h3></div>
@@ -14488,6 +14493,7 @@ function vPortada(){
       ${derbis.length?`<div class="card acceso pan"><div class="sec-h"><span class="sec-ic">${ICON.tv}</span><h3>Pantalla del palenque</h3></div>
         <p class="small muted" style="margin:0">Para la televisión o el proyector: muestra la pelea en turno, las que siguen y la tabla. Se actualiza sola.</p>
         <label class="f"><span>Derby</span><select id="pt-d">${derbis.map(x=>`<option value="${x.id}">${esc(x.nombre)} · ${esc(fFecha(x.fecha))}</option>`).join('')}</select></label>
+        ${EN_NUBE?`<label class="f"><span>Código de pantalla</span><input type="text" inputmode="numeric" autocomplete="off" maxlength="6" id="pt-c" class="codigo" placeholder="0000" data-enter="login-pantalla"></label><p class="err" id="pt-err" role="alert"></p>`:''}
         <button class="btn lg" data-act="login-pantalla">${ICON.tv} Abrir pantalla</button></div>`:''}
       ${EN_NUBE && !(S.anuncio && S.anuncio.activo)?`<div class="card acceso viv"><div class="sec-h"><span class="sec-ic">${ICON.envivo}</span><h3>Transmisión en vivo</h3></div>
         <p class="small muted" style="margin:0">¿Compraste tu boleto? Entra con tu usuario y contraseña para ver el evento en vivo.</p>
@@ -14835,7 +14841,7 @@ async function pdfHistorial(h){
 
 /* ============================== pantalla para el público ============================== */
 function enPantalla(){ return !!((S.rol && S.rol.tipo==='pantalla') || (esAdmin() && S.modoPantalla)); }
-function derbyPantalla(){ return S.rol && S.rol.tipo==='pantalla' ? S.derbis[S.rol.derby] : cur(); }
+function derbyPantalla(){ const d = S.rol && S.rol.tipo==='pantalla' ? S.derbis[S.rol.derby] : cur(); return d; }
 function vPantalla(d){
   const a = S.ajustes;
   const salir = `<button class="pt-btn" data-act="pantalla-off">${ICON.salir} Salir</button>`;
@@ -14998,7 +15004,7 @@ function vozRevisar(){
   if(!VOZ.on || !hayVoz()) return;
   const pt = enPantalla();
   if(!pt && !(esAdmin() && S.vista==='peleas')) return;
-  const d = pt ? derbyPantalla() : cur(); if(!d || !d.peleas.length) return;
+  const d = pt ? derbyPantalla() : cur(); if(!d || d.stub || !(d.peleas||[]).length) return;
   const ult = d.peleas.filter(x=>x.res && x.resEn).sort((x,y)=>y.resEn-x.resEn)[0];
   if(ult && ult.resEn > VOZ.visto){ VOZ.visto = ult.resEn; if(Date.now()-ult.resEn < 60000) decir(textoResultado(d, ult), true); }
   const t = turnoDe(d);
@@ -15367,13 +15373,13 @@ const EN_RED = !!window.__RED__;
 const EN_NUBE = !!window.__NUBE__;
 const EN_API = EN_RED || EN_NUBE;
 function nubeDB(){
-  const docs = {}; const subs = []; let listo = false, rev = 0, timer = null, sinFuncion = false;
+  const docs = {}; const subs = []; let listo = false, rev = 0, timer = null, sinFuncion = false, nivel = '';
   const emitir = () => subs.forEach(f=>f());
   const cada = () => document.hidden ? 30000 : (esAdmin() || enPantalla() ? 4000 : 7000);
   async function sondear(){
     clearTimeout(timer);
     try{
-      const r = await fetch('/api/todo?rev=' + (listo ? rev : 0), {cache:'no-store', headers: auth()});
+      const r = await fetch('/api/todo?rev=' + (listo ? rev : 0) + '&nivel=' + encodeURIComponent(nivel), {cache:'no-store', headers: auth()});
       if(r.status===404){ sinFuncion = true; S.sync = 'sinnube'; S.db = null; S.ajListos = true; setSync(); render(); return; }
       if(!r.ok) throw 0;
       const j = await r.json();
@@ -15381,12 +15387,13 @@ function nubeDB(){
       let cambio = !listo;
       if(j.completo || !listo){ Object.keys(docs).forEach(k=>delete docs[k]); Object.assign(docs, j.docs||{}); cambio = true; }
       else { for(const [k,v] of Object.entries(j.docs||{})){ docs[k] = v; cambio = true; } for(const k of (j.borrados||[])){ if(k in docs){ delete docs[k]; cambio = true; } } }
-      rev = j.rev || 0; listo = true;
+      rev = j.rev || 0; listo = true; nivel = j.nivel || '';
+      if(j.acceso==='revocado'){ try{ localStorage.removeItem(LS+'-acceso'); }catch{} setTimeout(accesoRevocado, 0); }
       if(cambio) emitir();
     }catch{ if(S.sync!=='offline'){ S.sync = 'offline'; setSync(); } if(!S.ajListos){ S.ajListos = true; render(); } }
     timer = setTimeout(sondear, cada());
   }
-  function auth(){ const c = S.redClave || lsGet(LS+'-clave'); return c ? {'X-Clave': btoa(unescape(encodeURIComponent(c)))} : {}; }
+  function auth(){ const c = S.redClave || lsGet(LS+'-clave'), t = lsGet(LS+'-acceso'); const h = c ? {'X-Clave': btoa(unescape(encodeURIComponent(c)))} : {}; if(t && !c) h['X-Acceso'] = t; return h; }
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && !sinFuncion) sondear(); });
   window.addEventListener('online', ()=>{ if(!sinFuncion) sondear(); });
   sondear();
@@ -15618,6 +15625,68 @@ async function pdfAgenda(){
   cerrarPDF(doc);
   await descargar('agenda-' + hoy() + '.pdf', doc.output('arraybuffer'));
 }
+/* ============================== accesos con cupo (partidos y pantalla) ============================== */
+function miDisp(){ let d = lsGet('sla-disp'); if(!d){ d = (crypto.randomUUID ? crypto.randomUUID() : uid()+uid()+uid()).replace(/-/g,''); lsSet('sla-disp', d); } return String(d).length < 16 ? String(d).padEnd(16,'0') : d; }
+function miInfo(){
+  const ua = navigator.userAgent; let so = 'Equipo', nav = 'Navegador';
+  if(/iPhone/.test(ua)) so = 'iPhone'; else if(/iPad|Macintosh/.test(ua) && navigator.maxTouchPoints > 1) so = 'iPad';
+  else if(/Android/.test(ua)){ const m = ua.match(/Android [\d.]+; ([^;)]+?)(?: Build|\))/); so = 'Android' + (m && m[1] && m[1] !== 'K' ? ' ('+m[1].trim()+')' : ''); }
+  else if(/Windows/.test(ua)) so = 'Windows'; else if(/Mac OS X/.test(ua)) so = 'Mac'; else if(/Linux/.test(ua)) so = 'Linux';
+  if(/Edg\//.test(ua)) nav = 'Edge'; else if(/SamsungBrowser/.test(ua)) nav = 'Samsung Internet'; else if(/CriOS|Chrome\//.test(ua)) nav = 'Chrome'; else if(/FxiOS|Firefox\//.test(ua)) nav = 'Firefox'; else if(/Safari\//.test(ua)) nav = 'Safari';
+  return so + ' · ' + nav;
+}
+async function accEntrar(tipo, derby, codigo){
+  try{ const r = await fetch('/api/acceso/entrar', {method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body: JSON.stringify({tipo, derby, codigo, disp: miDisp(), info: miInfo()})});
+    const j = await r.json().catch(()=>({})); if(r.status===404 && !j.mensaje) return {ok:false, mensaje:'Falta activar la nube.'}; return j; }
+  catch{ return {ok:false, mensaje:'Se necesita señal para entrar la primera vez.'}; }
+}
+function accesoRevocado(){
+  if(!S.rol || (S.rol.tipo!=='partido' && S.rol.tipo!=='pantalla')) return;
+  try{ localStorage.removeItem(LS+'-acceso'); }catch{}
+  S.modoPantalla = false; setRol(null); toast('El administrador retiró el acceso de este dispositivo.');
+}
+async function accApi(accion, body){
+  const c = S.redClave || lsGet(LS+'-clave');
+  const h = c ? {'X-Clave': btoa(unescape(encodeURIComponent(c)))} : {};
+  const r = await fetch('/api/acceso/admin/' + accion + (body ? '' : '?derby=' + encodeURIComponent(S.acc.derby)), {method: body ? 'POST' : 'GET', cache:'no-store', headers:{'Content-Type':'application/json', ...h}, body: body ? JSON.stringify({derby:S.acc.derby, ...body}) : undefined});
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(r.status===403 ? 'Sal y vuelve a entrar como administrador.' : r.status===404 ? 'Falta activar la nube.' : 'Sin señal. Intenta de nuevo.');
+  return j;
+}
+async function modalAccesos(d){
+  S.acc = {derby: d.id, datos: null};
+  modal(`<h3>Accesos de ${esc(d.nombre)}</h3><p class="small muted" style="margin:0">Tú decides cuántos celulares puede usar cada partido con su código. Si alguien más intenta entrar con el mismo código cuando ya se llenó, no puede, y aquí te sale el aviso.</p><div id="acc-body"><p class="muted">Cargando…</p></div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cerrar</button></div>`);
+  await accCargar();
+}
+async function accCargar(){
+  try{ S.acc.datos = await accApi('lista'); S.acc.error = ''; }catch(e){ S.acc.error = e.message; }
+  accPintar();
+}
+function accFila(nombre, codigo, pid, a, cupoDef){
+  a = a || {disps:[]}; const cupo = a.cupo ?? cupoDef, usados = (a.disps||[]).length, int = (a.intentos||[]);
+  const chip = a.bloqueado ? '<span class="chip bad">Bloqueado</span>' : usados >= cupo && cupo>0 ? `<span class="chip warn">${usados}/${cupo} lleno</span>` : `<span class="chip ok">${usados}/${cupo}</span>`;
+  return `<tr><td><b>${esc(nombre)}</b><div class="small muted">Código <b class="num">${esc(codigo||'—')}</b></div></td>
+    <td>${chip}${int.length?`<div><span class="chip warn" title="${esc(int.map(i=>new Date(i.f).toLocaleString('es-MX')+' · '+(i.info||'')+' · '+[i.ciudad,i.region].filter(Boolean).join(', ')+' · '+(i.ip||'')).join('\n'))}">⚠ ${int.length} rechazado${int.length>1?'s':''}</span></div>`:''}</td>
+    <td><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm" data-act="acc-cupo" data-pid="${esc(pid)}" data-n="${Math.max(0,cupo-1)}" aria-label="Menos">−</button><b class="num" style="min-width:1.6em;text-align:center">${cupo}</b><button class="btn sm" data-act="acc-cupo" data-pid="${esc(pid)}" data-n="${cupo+1}" aria-label="Más">+</button></div></td>
+    <td class="small">${(a.disps||[]).length ? (a.disps||[]).map(x=>`<div class="row" style="gap:6px;flex-wrap:nowrap;margin:2px 0"><span style="flex:1">${esc(x.info||'Dispositivo')}<span class="muted"> · ${esc([x.ciudad,x.region].filter(Boolean).join(', ')||'—')} · ${esc(vvHace(x.ultima))}</span></span><button class="btn sm ghost" data-act="acc-lib" data-pid="${esc(pid)}" data-disp="${esc(x.id)}" title="Quitar este dispositivo">✕</button></div>`).join('') : '<span class="muted">Nadie ha entrado</span>'}</td>
+    <td class="r"><div class="row" style="justify-content:flex-end;gap:6px">${usados||int.length?`<button class="btn sm" data-act="acc-x" data-a="liberar-todos" data-pid="${esc(pid)}">Sacar a todos</button>`:''}${a.bloqueado?`<button class="btn sm" data-act="acc-x" data-a="desbloquear" data-pid="${esc(pid)}">Desbloquear</button>`:`<button class="btn sm danger" data-act="acc-x" data-a="bloquear" data-pid="${esc(pid)}">Bloquear</button>`}</div></td></tr>`;
+}
+function accPintar(){
+  const el = $('#acc-body'); if(!el) return;
+  const d = S.derbis[S.acc.derby], x = S.acc.datos;
+  if(S.acc.error){ el.innerHTML = `<p class="err">${esc(S.acc.error)}</p>`; return; }
+  if(!x || !d){ el.innerHTML = '<p class="muted">Cargando…</p>'; return; }
+  const ac = x.accesos || {}, pan = ac._pantalla;
+  const usados = Object.entries(ac).filter(([k])=>k!=='_pantalla').reduce((s,[,a])=>s+(a.disps||[]).length,0);
+  el.innerHTML = `<div class="stats" style="margin:10px 0"><div class="stat"><b>${usados}</b><span>Celulares de partidos</span></div><div class="stat"><b>${(pan&&pan.disps||[]).length}</b><span>Pantallas</span></div></div>
+    <div class="tw"><table><thead><tr><th>Partido</th><th>Usados</th><th>Cupo</th><th>Dispositivos</th><th class="r"></th></tr></thead><tbody>
+    ${accFila('📺 Pantalla del palenque', pan && pan.codigo, '_pantalla', pan, x.cupoPantalla).replace('</td>', `${''}</td>`)}
+    ${d.partidos.map(p=>accFila(p.nombre, codigoPartido(p), p.id, ac[p.id], x.cupoPartido)).join('')}
+    </tbody></table></div>
+    <div class="row" style="margin-top:10px"><button class="btn" data-act="acc-x" data-a="codigo" data-pid="_pantalla">${pan&&pan.codigo?'Cambiar código de pantalla':'Crear código de pantalla'}</button><button class="btn ghost" data-act="acc-recargar">Actualizar</button></div>
+    <p class="small muted" style="margin:8px 0 0"><b>Cupo</b>: cuántos celulares pueden entrar con ese código. <b>✕</b> quita un celular y libera su lugar. Si cambias el código de un partido, los que ya entraron siguen hasta que los saques.</p>`;
+}
+
 /* ---------- anuncio de venta de entradas (público) ---------- */
 function waNum(t){ const d = String(t||'').replace(/\D/g,''); return d.length===10 ? '52'+d : d; }
 async function anuncioCargar(){
@@ -15765,6 +15834,11 @@ document.addEventListener('click', async e=>{
   switch(act){
     case 'vista': if($('#modal-root').innerHTML) cerrarModal(); S.vista = t.dataset.v; S.pick=null; history.replaceState(null,'','#'+S.vista); guardarLocal(); window.scrollTo(0,0); render(); break;
     case 'cerrar': cerrarModal(); break;
+    case 'accesos': if(d) modalAccesos(d); break;
+    case 'acc-recargar': accCargar(); break;
+    case 'acc-cupo': try{ await accApi('accion', {pid:t.dataset.pid, accion:'cupo', n:+t.dataset.n}); }catch(e2){ toast(e2.message); } accCargar(); break;
+    case 'acc-lib': try{ await accApi('accion', {pid:t.dataset.pid, accion:'liberar', disp:t.dataset.disp}); toast('Dispositivo quitado'); }catch(e2){ toast(e2.message); } accCargar(); break;
+    case 'acc-x': try{ const r2 = await accApi('accion', {pid:t.dataset.pid, accion:t.dataset.a}); toast({'liberar-todos':'Listo: se sacó a todos','bloquear':'Acceso bloqueado','desbloquear':'Acceso desbloqueado','codigo':'Código de pantalla: '+(r2.acceso&&r2.acceso.codigo||'')}[t.dataset.a]||'Listo'); }catch(e2){ toast(e2.message); } accCargar(); break;
     case 'vv-recargar': S.vv = null; render(); break;
     case 'vv-copiar': { const txt = t.dataset.txt||''; try{ await navigator.clipboard.writeText(txt); toast('Copiado'); }catch{ const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); toast('Copiado'); }catch{ toast('No se pudo copiar'); } ta.remove(); } break; }
     case 'vv-encender': t.disabled = true; t.textContent = 'Encendiendo…'; await vvAccion('encender', {}, 'Encendiendo. Tarda de 3 a 6 minutos.'); break;
@@ -15864,7 +15938,7 @@ document.addEventListener('click', async e=>{
       try{ await navigator.clipboard.writeText(txt); toast('Mensaje copiado. Pégalo en WhatsApp.'); }
       catch{ modal(`<h3>Mensaje para ${esc(pp.nombre)}</h3><textarea id="copy-area" readonly style="font-family:var(--f-body)">${esc(txt)}</textarea><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cerrar</button><button class="btn pri" data-act="copiar">${ICON.copy} Copiar</button></div>`); }
       break; }
-    case 'salir': S.modoPantalla = false; if(EN_API){ S.redClave = null; try{ localStorage.removeItem(LS+'-clave'); }catch{} } setRol(null); break;
+    case 'salir': S.modoPantalla = false; try{ localStorage.removeItem(LS+'-acceso'); }catch{} if(EN_API){ S.redClave = null; try{ localStorage.removeItem(LS+'-clave'); }catch{} } setRol(null); break;
     case 'crear-admin': {
       const u = $('#ad-u').value.trim().toLowerCase(), p1 = $('#ad-p').value, p2 = $('#ad-p2').value, er = $('#ad-err');
       if(!u){ er.textContent = 'Escribe un usuario.'; break; } if(p1.length<4){ er.textContent = 'La contraseña debe tener al menos 4 caracteres.'; break; } if(p1!==p2){ er.textContent = 'Las contraseñas no coinciden.'; break; }
@@ -15878,6 +15952,10 @@ document.addEventListener('click', async e=>{
     case 'olvide': confirmar('Restablecer acceso', 'Se borrará el usuario y la contraseña de administrador para crear unos nuevos. Tus derbis no se tocan.', 'Restablecer', ()=>{ S.ajustes.adminHash=''; S.ajustes.adminUsuario=''; guardarAjustes(); toast('Crea tu nuevo acceso'); }, true); break;
     case 'login-partido': {
       const dd = S.derbis[$('#pa-d').value], c = $('#pa-c').value.replace(/\D/g,'');
+      if(EN_NUBE && dd){ if(!c){ $('#pa-err').textContent = 'Escribe tu código.'; break; } t.disabled = true; $('#pa-err').textContent = '';
+        const j = await accEntrar('partido', dd.id, c); t.disabled = false;
+        if(!j.ok){ $('#pa-err').textContent = j.mensaje || 'No se pudo entrar.'; break; }
+        lsSet(LS+'-acceso', j.token); setRol({tipo:'partido', derby:dd.id, pid:j.pid}); if(S.db && S.db._completo) S.db._completo(); break; }
       const pp = dd && dd.partidos.find(x=>codigoPartido(x)===c);
       if(pp) setRol({tipo:'partido', derby:dd.id, pid:pp.id}); else { $('#pa-err').textContent = 'Código no encontrado en ese derby. Revísalo con el administrador.'; }
       break; }
@@ -15979,7 +16057,12 @@ document.addEventListener('click', async e=>{
     case 'pantalla-on': if($('#modal-root').innerHTML) cerrarModal(); S.modoPantalla = true; try{ navigator.wakeLock && navigator.wakeLock.request('screen').catch(()=>{}); }catch{} window.scrollTo(0,0); render(); break;
     case 'pantalla-off': if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); if(S.rol && S.rol.tipo==='pantalla') setRol(null); else { S.modoPantalla = false; render(); } break;
     case 'pantalla-full': { const el = document.documentElement; if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); else if(el.requestFullscreen) el.requestFullscreen().catch(()=>toast('Este equipo no permite pantalla completa aquí')); break; }
-    case 'login-pantalla': { const dd = S.derbis[$('#pt-d').value]; if(dd){ setRol({tipo:'pantalla', derby:dd.id}); try{ navigator.wakeLock && navigator.wakeLock.request('screen').catch(()=>{}); }catch{} } break; }
+    case 'login-pantalla': { const dd = S.derbis[$('#pt-d').value];
+      if(EN_NUBE && dd){ const c = ($('#pt-c')||{}).value||''; if(!c){ $('#pt-err').textContent = 'Escribe el código de pantalla.'; break; } t.disabled = true;
+        const j = await accEntrar('pantalla', dd.id, c.replace(/\D/g,'')); t.disabled = false;
+        if(!j.ok){ $('#pt-err').textContent = j.mensaje || 'No se pudo entrar.'; break; }
+        lsSet(LS+'-acceso', j.token); if(S.db && S.db._completo) S.db._completo(); }
+      if(dd){ setRol({tipo:'pantalla', derby:dd.id}); try{ navigator.wakeLock && navigator.wakeLock.request('screen').catch(()=>{}); }catch{} } break; }
     case 'quitar-logo': S.ajustes.logo=''; guardarAjustes(); break;
   }
 });

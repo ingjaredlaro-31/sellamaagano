@@ -15691,7 +15691,8 @@ function accPintar(){
 function waNum(t){ const d = String(t||'').replace(/\D/g,''); return d.length===10 ? '52'+d : d; }
 async function anuncioCargar(){
   if(!EN_NUBE) return;
-  try{ const r = await fetch('/api/vivo/anuncio', {cache:'no-store'}); if(r.ok){ S.anuncio = await r.json(); if(!S.rol) render(); } }catch{}
+  try{ const r = await fetch('/api/vivo/anuncio', {cache:'no-store'}); if(r.ok){ const n = await r.json(); const antes = JSON.stringify(S.anuncio||null);
+    S.anuncio = n; if(!S.rol && antes !== JSON.stringify(n)){ const ae = document.activeElement; const escribiendo = ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && ae.value; if(!escribiendo) render(); } } }catch{}
   clearTimeout(S.anT); S.anT = setTimeout(anuncioCargar, 60000);
 }
 function filaPago(et, val){ return val ? `<div class="pago-f"><span>${esc(et)}</span><b class="num">${esc(val)}</b><button class="btn sm" data-act="vv-copiar" data-txt="${esc(val.replace(/\s/g,''))}">Copiar</button></div>` : ''; }
@@ -15781,16 +15782,16 @@ function vEnVivo(){
       <p class="small muted" style="margin:10px 0 0">Al terminar el evento o crear uno nuevo, los boletos anteriores dejan de servir.</p>`
       : `<p class="small muted" style="margin:0 0 12px">Crea el evento para poder vender boletos.</p><button class="btn pri" data-act="vv-nuevo-evento">${ICON.plus} Crear evento</button>`}</div>
   <div class="card"><div class="sec-h"><span class="sec-ic">${ICON.caja}</span><h3>Vender boletos</h3></div>
-    ${ev && ev.activo ? `<div class="fields"><label class="f"><span>Cliente (opcional)</span><input type="text" id="vv-cli" placeholder="Ej. Juan Pérez"></label><label class="f"><span>Cuántos boletos</span><input type="number" id="vv-n" min="1" max="200" value="1" inputmode="numeric"></label></div>
+    ${ev && ev.activo ? `<div class="fields"><label class="f"><span>Cliente (opcional)</span><input type="text" id="vv-cli" placeholder="Ej. Juan Pérez" value="${esc((S.vvDraft||{})['vv-cli']||'')}"></label><label class="f"><span>Cuántos boletos</span><input type="number" id="vv-n" min="1" max="200" value="${esc((S.vvDraft||{})['vv-n']||'1')}" inputmode="numeric"></label></div>
       <button class="btn ok lg" style="margin-top:10px" data-act="vv-crear">Crear boletos</button>
       <p class="small muted" style="margin:10px 0 0">A cada boleto le sale un usuario y una contraseña. Mándaselos por WhatsApp con un botón.</p>`
       : `<p class="small muted" style="margin:0">${ev ? 'Reabre el evento o crea uno nuevo para vender boletos.' : 'Primero crea el evento.'}</p>`}</div>
   <div class="card" style="grid-column:1/-1"><div class="sec-h"><span class="sec-ic">${ICON.redes}</span><h3>Anuncio "Compra tu entrada"</h3><span class="chip ${(x.venta&&x.venta.activa)?'ok':''}" style="margin-left:auto">${(x.venta&&x.venta.activa)?'Se ve en la página':'Oculto'}</span></div>
     <p class="small muted" style="margin:0 0 12px">Aparece en la página principal y en la página de En vivo, con el nombre, la fecha y el precio del evento. Pon a dónde te depositan y tu WhatsApp; cuando te manden el comprobante, verificas y les creas su boleto aquí arriba.</p>
-    ${(()=>{ const v = {whatsapp: S.ajustes.propTel||'', ...(x.venta||{})}; if(!v.whatsapp) v.whatsapp = S.ajustes.propTel||''; const f = (id,k,et,ph,tipo='text') => `<label class="f"><span>${et}</span><input type="${tipo}" id="vv-v-${id}" value="${esc(v[k]||'')}" placeholder="${esc(ph)}"></label>`;
+    ${(()=>{ const v = {whatsapp: S.ajustes.propTel||'', ...(x.venta||{})}; if(!v.whatsapp) v.whatsapp = S.ajustes.propTel||''; const D = S.vvDraft || {}; const dv = (id,val) => D['vv-v-'+id] !== undefined ? D['vv-v-'+id] : val; const f = (id,k,et,ph,tipo='text') => `<label class="f"><span>${et}</span><input type="${tipo}" id="vv-v-${id}" value="${esc(dv(id, v[k]||''))}" placeholder="${esc(ph)}"></label>`;
       return `<div class="grid g2" style="gap:10px 16px">${f('wa','whatsapp','WhatsApp para comprar','918 125 5735','tel')}${f('banco','banco','Banco','Ej. BBVA')}${f('tit','titular','A nombre de','Ej. Francisco Jared Lara R.')}${f('cta','cuenta','Número de cuenta','Opcional')}${f('clabe','clabe','CLABE interbancaria','Opcional (18 dígitos)')}${f('tarj','tarjeta','Tarjeta para depósito / OXXO','Opcional (16 dígitos)')}${f('oxxo','oxxo','Otra forma de pago','Ej. Efectivo en el palenque')}</div>
-      <label class="f" style="margin-top:10px"><span>Nota (opcional)</span><input type="text" id="vv-v-nota" value="${esc(v.nota||'')}" placeholder="Ej. Pagos hasta 1 hora antes del evento. Sin reembolsos."></label>
-      <label class="row" style="gap:8px;margin:12px 0;cursor:pointer"><input type="checkbox" id="vv-v-act" ${v.activa?'checked':''} style="width:20px;height:20px"> <b>Mostrar el anuncio en la página</b></label>
+      <label class="f" style="margin-top:10px"><span>Nota (opcional)</span><input type="text" id="vv-v-nota" value="${esc(dv('nota', v.nota||''))}" placeholder="Ej. Pagos hasta 1 hora antes del evento. Sin reembolsos."></label>
+      <label class="row" style="gap:8px;margin:12px 0;cursor:pointer"><input type="checkbox" id="vv-v-act" ${dv('act', !!v.activa)?'checked':''} style="width:20px;height:20px"> <b>Mostrar el anuncio en la página</b></label>
       <button class="btn pri" data-act="vv-venta">Guardar anuncio</button>`; })()}
   </div>
   </div>`;
@@ -15853,14 +15854,14 @@ document.addEventListener('click', async e=>{
       const body = {whatsapp:g('wa'), banco:g('banco'), titular:g('tit'), cuenta:g('cta'), clabe:g('clabe'), tarjeta:g('tarj'), oxxo:g('oxxo'), nota:g('nota'), activa: !!($('#vv-v-act')||{}).checked};
       if(body.activa && !body.whatsapp){ toast('Pon el WhatsApp donde te van a comprar'); break; }
       if(body.activa && !(S.vv.datos && S.vv.datos.evento && S.vv.datos.evento.activo)){ toast('Primero crea el evento para que se vea el anuncio'); }
-      await vvAccion('venta', body, body.activa ? 'Anuncio guardado: ya se ve en tu página' : 'Anuncio guardado (oculto)'); S.anT && (clearTimeout(S.anT), S.anT = null); break; }
+      const okV = await vvAccion('venta', body, body.activa ? 'Anuncio guardado: ya se ve en tu página' : 'Anuncio guardado (oculto)'); if(okV && S.vvDraft){ Object.keys(S.vvDraft).filter(k=>k.startsWith('vv-v-')).forEach(k=>delete S.vvDraft[k]); render(); } S.anT && (clearTimeout(S.anT), S.anT = null); break; }
     case 'vv-evento-ok': { const nombre = ($('#vv-en')||{}).value||''; const precio = ($('#vv-ep')||{}).value||0; const cuando = ($('#vv-ec')||{}).value||''; cerrarModal(); await vvAccion('evento', {nombre, precio, cuando}, 'Evento creado'); S.anT && (clearTimeout(S.anT), S.anT = null); break; }
     case 'vv-terminar': confirmar('Terminar evento', 'Los boletos de este evento dejan de servir y se corta el video a quien esté viendo.', 'Terminar', ()=>vvAccion('evento-editar', {activo:false}, 'Evento terminado'), true); break;
     case 'vv-reabrir': await vvAccion('evento-editar', {activo:true}, 'Evento reabierto'); break;
     case 'vv-crear': { const n = parseInt(($('#vv-n')||{}).value,10)||1; const nombre = (($('#vv-cli')||{}).value||'').trim(); t.disabled = true;
       const j = await vvAccion('boletos', {n, nombre}); t.disabled = false; if(!j) break; const ev = S.vv.datos && S.vv.datos.evento;
       modal(`<h3>${j.boletos.length===1?'Boleto creado':j.boletos.length+' boletos creados'}</h3><div class="tw"><table><tbody>${j.boletos.map(b=>`<tr><td><b class="num">${esc(b.u)}</b> · <span class="num">${esc(b.p)}</span>${b.nombre?`<div class="small muted">${esc(b.nombre)}</div>`:''}</td><td class="r"><div class="row" style="justify-content:flex-end;gap:6px"><a class="btn sm ok" href="https://wa.me/?text=${encodeURIComponent(vvMensaje(b, ev))}" target="_blank" rel="noopener">WhatsApp</a><button class="btn sm" data-act="vv-copiar" data-txt="${esc(vvMensaje(b, ev))}">Copiar</button></div></td></tr>`).join('')}</tbody></table></div><div class="row" style="justify-content:flex-end"><button class="btn pri" data-act="cerrar">Listo</button></div>`);
-      const cli = $('#vv-cli'); if(cli) cli.value = ''; break; }
+      if(S.vvDraft){ delete S.vvDraft['vv-cli']; delete S.vvDraft['vv-n']; } const cli = $('#vv-cli'); if(cli) cli.value = ''; break; }
     case 'vv-boleto': { const u = t.dataset.u, ac = t.dataset.a;
       if(ac==='borrar') confirmar('Borrar boleto', `El boleto <b>${esc(u)}</b> deja de existir. Si alguien lo está usando, se le corta.`, 'Borrar', ()=>vvAccion('boleto', {u, accion:'borrar'}, 'Boleto borrado'), true);
       else if(ac==='bloquear') confirmar('Bloquear boleto', `<b>${esc(u)}</b> se saca de la transmisión en segundos y ya no podrá entrar.`, 'Bloquear', ()=>vvAccion('boleto', {u, accion:'bloquear'}, 'Boleto bloqueado'), true);
@@ -16117,6 +16118,8 @@ document.addEventListener('change', async e=>{
     }catch{ toast('Ese archivo no es un respaldo del cotejador'); } t.value=''; }
 });
 document.addEventListener('input', e=>{ if(e.target.id==='h-q'){ S.hq = e.target.value; render(); } });
+function vvBorrador(e){ const el = e.target; if(!el.id || !/^vv-(v-|cli$|n$)/.test(el.id)) return; S.vvDraft = S.vvDraft || {}; S.vvDraft[el.id] = el.type==='checkbox' ? el.checked : el.value; }
+document.addEventListener('input', vvBorrador); document.addEventListener('change', vvBorrador);
 document.addEventListener('visibilitychange', ()=>{ if(document.hidden){ const ae=document.activeElement; if(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) ae.blur(); guardarLocal(); } });
 window.addEventListener('pagehide', ()=>{ const ae=document.activeElement; if(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) ae.blur(); });
 document.addEventListener('keydown', e=>{

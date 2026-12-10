@@ -13341,6 +13341,7 @@ const OZ = 28.349523125;
 const hoy = () => new Date().toISOString().slice(0,10);
 
 const ICON = {
+  envivo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/></svg>',
   derbis:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>',
   partidos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/></svg>',
   cotejo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 7h14M5 7l-3 7a3.5 3.5 0 0 0 6 0L5 7zM19 7l-3 7a3.5 3.5 0 0 0 6 0l-3-7z"/></svg>',
@@ -13423,7 +13424,7 @@ const S = {
   pick:null, sel:new Set(), reloj:null, peleaSel:null, ronda:'todas', abiertos:{}, db:null, remotePending:false,
   rol:null, puedeEscribir:null, ajListos:false, fondos:{a:'',b:''}, hq:'', histSel:null, modoPantalla:false, agenda:{eventos:[]}, agFiltro:'proximos', agMes:'', agDia:''
 };
-const VISTAS = [['derbis','Derbis'],['agenda','Agenda'],['partidos','Partidos'],['cotejo','Cotejo'],['peleas','Peleas'],['tabla','Tabla'],['caja','Caja'],['historial','Historial'],['redes','Redes'],['ajustes','Ajustes']];
+const VISTAS = [['derbis','Derbis'],['agenda','Agenda'],['partidos','Partidos'],['cotejo','Cotejo'],['peleas','Peleas'],['tabla','Tabla'],['caja','Caja'],['historial','Historial'],['redes','Redes'],['envivo','En vivo'],['ajustes','Ajustes']];
 // ¿Esta copia puede usar la nube? (la versión descargada para usar sin internet nunca)
 const PUEDE_NUBE = !!window.__RED__ || !!window.__NUBE__ || (!window.__OFFLINE__ && !!(window.claude && typeof window.claude.use==='function'));
 
@@ -13905,6 +13906,7 @@ function renderNow(){
   else if(S.vista==='derbis') html = vDerbis();
   else if(S.vista==='ajustes') html = vAjustes();
   else if(S.vista==='agenda') html = vAgenda();
+  else if(S.vista==='envivo') html = vEnVivo();
   else if(!d) html = sinDerby();
   else if(S.vista==='historial') html = vHistorial();
   else if(S.vista==='caja' && d) html = vCaja(d);
@@ -14467,6 +14469,9 @@ function vPortada(){
         <p class="small muted" style="margin:0">Para la televisión o el proyector: muestra la pelea en turno, las que siguen y la tabla. Se actualiza sola.</p>
         <label class="f"><span>Derby</span><select id="pt-d">${derbis.map(x=>`<option value="${x.id}">${esc(x.nombre)} · ${esc(fFecha(x.fecha))}</option>`).join('')}</select></label>
         <button class="btn lg" data-act="login-pantalla">${ICON.tv} Abrir pantalla</button></div>`:''}
+      ${EN_NUBE?`<div class="card acceso viv"><div class="sec-h"><span class="sec-ic">${ICON.envivo}</span><h3>Transmisión en vivo</h3></div>
+        <p class="small muted" style="margin:0">¿Compraste tu boleto? Entra con tu usuario y contraseña para ver el evento en vivo.</p>
+        <a class="btn ok lg" href="envivo.html">${ICON.envivo} Ver en vivo</a></div>`:''}
     </div></div>`;
 }
 
@@ -15593,6 +15598,103 @@ async function pdfAgenda(){
   cerrarPDF(doc);
   await descargar('agenda-' + hoy() + '.pdf', doc.output('arraybuffer'));
 }
+/* ============================== EN VIVO (transmisión con boletos) ============================== */
+const VV_URL = () => location.origin + '/envivo.html';
+function vvHace(ms){ if(!ms) return '—'; const s = Math.max(0, Math.round((Date.now()-ms)/1000)); if(s<60) return 'hace '+s+' s'; const m = Math.round(s/60); if(m<60) return 'hace '+m+' min'; const h = Math.round(m/60); if(h<48) return 'hace '+h+' h'; return new Date(ms).toLocaleDateString('es-MX'); }
+async function vvApi(accion, body){
+  const c = S.redClave || lsGet(LS+'-clave');
+  const h = c ? {'X-Clave': btoa(unescape(encodeURIComponent(c)))} : {};
+  let r; try{ r = await fetch('/api/vivo/admin/' + accion + (body ? '' : '?probar=1'), {method: body ? 'POST' : 'GET', cache:'no-store', headers:{'Content-Type':'application/json', ...h}, body: body ? JSON.stringify(body) : undefined}); }
+  catch{ throw new Error('Sin señal. Se reintenta solo.'); }
+  let j = {}; try{ j = await r.json(); }catch{}
+  if(!r.ok) throw new Error(j.error && j.error!=='permiso' ? j.error : r.status===403 ? 'Sal y vuelve a entrar como administrador para activar la transmisión en este equipo.' : r.status===404 ? 'Falta activar la nube en Netlify (archivo api.mjs).' : 'No se pudo conectar. Intenta de nuevo.');
+  return j;
+}
+async function vvCargar(){
+  try{ S.vv.datos = await vvApi('estado'); S.vv.error = ''; }catch(e){ S.vv.error = e.message; }
+  S.vv.cargando = false; if(S.vista==='envivo' && esAdmin()) render();
+}
+function vvProgramar(){
+  clearTimeout(S.vvT);
+  S.vvT = setTimeout(async ()=>{ S.vvT = null; if(S.vista!=='envivo' || !esAdmin()) return; if(!document.hidden) await vvCargar(); vvProgramar(); }, 8000);
+}
+function vvMensaje(b, ev){
+  return `🎟️ *${(S.ajustes.app||AJ_DEF.app).toUpperCase()} · EN VIVO*\n` + (ev ? `Evento: ${ev.nombre}\n` : '') + `\nEntra aquí: ${VV_URL()}\nUsuario: *${b.u}*\nContraseña: *${b.p}*\n\n⚠️ Tu boleto sirve para *un solo dispositivo*. Si lo abres en otro celular o lo compartes, se bloquea.` + (S.ajustes.propTel ? `\n\nDudas: ${S.ajustes.propTel}` : '');
+}
+function vvEstadoBoleto(b, x){
+  if(b.bloqueado) return '<span class="chip bad">Bloqueado</span>';
+  if(!x.evento || b.evento !== x.evento.id) return '<span class="chip">Otro evento</span>';
+  if(b.ultima && Date.now() - b.ultima < (x.activoMs||75000)) return '<span class="chip ok">● Viendo ahora</span>';
+  if(b.disp) return '<span class="chip acc">Ya entró</span>';
+  return '<span class="chip">Sin usar</span>';
+}
+function vEnVivo(){
+  const head = (extra='') => `<div class="head"><div><div class="eyebrow">Transmisión</div><h2>En vivo</h2><p>Transmite desde OBS y vende boletos: cada usuario y contraseña sirve para un evento y un solo dispositivo.</p></div><div class="row">${extra}</div></div>`;
+  if(!EN_NUBE) return head() + `<div class="card empty">${emblema()}<h2>La transmisión funciona desde tu página web</h2><p>Abre <b>sellamaagano.netlify.app</b>, entra como administrador y aquí mismo vas a poder encender la transmisión, crear boletos y ver quién está conectado.</p></div>`;
+  if(!S.vv){ S.vv = {cargando:true}; vvCargar(); }
+  if(!S.vvT) vvProgramar();
+  const x = S.vv.datos;
+  const btns = `<a class="btn" href="${esc(VV_URL())}" target="_blank" rel="noopener">${ICON.envivo} Abrir página de transmisión</a><button class="btn" data-act="vv-copiar" data-txt="${esc(VV_URL())}">Copiar enlace</button>`;
+  if(!x) return head(btns) + `<div class="card">${S.vv.error ? `<p class="err" style="margin:0">${esc(S.vv.error)}</p><div class="row" style="margin-top:10px"><button class="btn" data-act="vv-recargar">Reintentar</button></div>` : '<p class="muted" style="margin:0">Cargando…</p>'}</div>`;
+  const ev = x.evento, srv = x.servidor || {estado:'apagado'};
+  const del = (x.boletos||[]).filter(b=>ev && b.evento===ev.id);
+  const viendo = del.filter(b=>!b.bloqueado && b.ultima && Date.now()-b.ultima < (x.activoMs||75000)).length;
+  const est = {apagado:['','Apagado'], creando:['warn','Encendiendo…'], instalando:['warn','Preparando video…'], listo:['ok','● En línea'], desconocido:['bad','Sin respuesta']}[srv.estado] || ['','—'];
+  const horas = srv.horas ? (srv.horas<1 ? Math.round(srv.horas*60)+' min' : srv.horas.toFixed(1)+' h') : '';
+  const encendido = srv.estado !== 'apagado';
+  let h = head(btns);
+  if(S.vv.error) h += `<div class="card" style="border-color:var(--bad)"><p class="err" style="margin:0">${esc(S.vv.error)}</p></div>`;
+  h += `<div class="stats"><div class="stat"><b>${viendo}</b><span>Viendo ahora</span></div><div class="stat"><b>${del.length}</b><span>Boletos del evento</span></div><div class="stat"><b>${del.filter(b=>b.disp).length}</b><span>Ya entraron</span></div><div class="stat"><b>${del.filter(b=>b.bloqueado).length}</b><span>Bloqueados</span></div></div>`;
+  h += `<div class="grid g2" style="margin-top:16px">
+  <div class="card"><div class="sec-h"><span class="sec-ic">${ICON.envivo}</span><h3>Servidor de transmisión</h3><span class="chip ${est[0]}" style="margin-left:auto">${est[1]}</span></div>
+    ${!x.tieneClave ? `<p class="err" style="margin:0 0 10px">Falta la clave de Vultr en Netlify. Pon la variable <b>VULTR_API_KEY</b> en Netlify y vuelve a publicar.</p>` : ''}
+    ${srv.estado==='apagado' ? `<p class="small muted" style="margin:0 0 12px">Enciéndelo una hora antes del evento. Tarda de 3 a 6 minutos en quedar listo. Mientras esté apagado no cobra.</p><button class="btn ok lg" data-act="vv-encender" ${x.tieneClave?'':'disabled'}>Encender transmisión</button>`
+      : `<p class="small muted" style="margin:0 0 12px">${srv.estado==='listo' ? 'Listo para recibir la señal de OBS.' : 'Se está preparando. No cierres nada; esta pantalla se actualiza sola.'}${horas ? ' Encendido desde '+horas+'.' : ''} Al terminar, apágalo para que deje de cobrar.</p><button class="btn danger lg" data-act="vv-apagar">Apagar transmisión</button>`}
+    <p class="small muted" style="margin:12px 0 0">Seguridad: si se te olvida apagarlo, se apaga solo cuando nadie lo ha visto en 90 minutos.</p></div>
+  <div class="card"><div class="sec-h"><span class="sec-ic">${ICON.ajustes}</span><h3>Datos para OBS</h3></div>
+    ${x.obs ? `<p class="small muted" style="margin:0 0 10px">En OBS: <b>Ajustes → Emisión</b> → Servicio: <b>Personalizado</b>. Se configura una sola vez.</p>
+      <label class="f"><span>Servidor</span><div class="row" style="flex-wrap:nowrap"><input type="text" readonly value="${esc(x.obs.servidor)}" style="flex:1;min-width:0"><button class="btn sm" data-act="vv-copiar" data-txt="${esc(x.obs.servidor)}">Copiar</button></div></label>
+      <label class="f"><span>Clave de retransmisión</span><div class="row" style="flex-wrap:nowrap"><input type="password" readonly value="${esc(x.obs.clave)}" style="flex:1;min-width:0"><button class="btn sm" data-act="vv-copiar" data-txt="${esc(x.obs.clave)}">Copiar</button></div></label>
+      <p class="small muted" style="margin:6px 0 0">No compartas la clave: con ella cualquiera podría transmitir en tu página.</p>
+      ${!encendido ? `<button class="btn ghost sm" style="margin-top:8px;white-space:normal;text-align:left;height:auto;max-width:100%" data-act="vv-borrar-ip">Borrar dirección fija (ahorra ~3 dólares al mes; tendrías que volver a configurar OBS)</button>` : ''}`
+      : `<p class="small muted" style="margin:0">Aparecen aquí la primera vez que enciendas la transmisión. Después ya no cambian.</p>`}</div>
+  <div class="card"><div class="sec-h"><span class="sec-ic">${ICON.agenda}</span><h3>Evento</h3>${ev ? `<span class="chip ${ev.activo?'ok':''}" style="margin-left:auto">${ev.activo?'Boletos activos':'Terminado'}</span>` : ''}</div>
+    ${ev ? `<p style="margin:0 0 4px"><b style="font-size:1.15rem">${esc(ev.nombre)}</b></p><p class="small muted" style="margin:0 0 12px">${ev.precio ? 'Precio del boleto: '+money(ev.precio)+' · ' : ''}Creado ${esc(new Date(ev.creado).toLocaleString('es-MX'))}</p>
+      <div class="row">${ev.activo ? `<button class="btn" data-act="vv-terminar">Terminar evento</button>` : `<button class="btn" data-act="vv-reabrir">Reabrir</button>`}<button class="btn pri" data-act="vv-nuevo-evento">${ICON.plus} Nuevo evento</button></div>
+      <p class="small muted" style="margin:10px 0 0">Al terminar el evento o crear uno nuevo, los boletos anteriores dejan de servir.</p>`
+      : `<p class="small muted" style="margin:0 0 12px">Crea el evento para poder vender boletos.</p><button class="btn pri" data-act="vv-nuevo-evento">${ICON.plus} Crear evento</button>`}</div>
+  <div class="card"><div class="sec-h"><span class="sec-ic">${ICON.caja}</span><h3>Vender boletos</h3></div>
+    ${ev && ev.activo ? `<div class="fields"><label class="f"><span>Cliente (opcional)</span><input type="text" id="vv-cli" placeholder="Ej. Juan Pérez"></label><label class="f"><span>Cuántos boletos</span><input type="number" id="vv-n" min="1" max="200" value="1" inputmode="numeric"></label></div>
+      <button class="btn ok lg" style="margin-top:10px" data-act="vv-crear">Crear boletos</button>
+      <p class="small muted" style="margin:10px 0 0">A cada boleto le sale un usuario y una contraseña. Mándaselos por WhatsApp con un botón.</p>`
+      : `<p class="small muted" style="margin:0">${ev ? 'Reabre el evento o crea uno nuevo para vender boletos.' : 'Primero crea el evento.'}</p>`}</div>
+  </div>`;
+  const lista = (x.boletos||[]).slice().sort((a,b)=>((ev&&b.evento===ev.id)-(ev&&a.evento===ev.id)) || (b.ultima||0)-(a.ultima||0) || (b.creado||0)-(a.creado||0));
+  const viejos = lista.filter(b=>!ev || b.evento!==ev.id).length;
+  h += `<div class="card" style="margin-top:16px"><div class="sec-h"><span class="sec-ic">${ICON.partidos}</span><h3>Boletos y quién está viendo</h3>${viejos?`<button class="btn ghost sm" style="margin-left:auto;white-space:normal" data-act="vv-limpiar">Borrar ${viejos} de eventos pasados</button>`:''}</div>
+    ${lista.length ? `<div class="tw"><table><thead><tr><th>Usuario / contraseña</th><th>Estado</th><th>Dispositivo</th><th>Dónde</th><th>Última vez</th><th class="r">Acciones</th></tr></thead><tbody>${lista.map(b=>{
+      const donde = [b.ciudad, b.region, b.pais].filter(Boolean).join(', ');
+      const intentos = (b.intentos||[]).length;
+      return `<tr><td><b class="num">${esc(b.u)}</b> · <span class="num">${esc(b.p)}</span>${b.nombre?`<div class="small muted">${esc(b.nombre)}</div>`:''}</td>
+        <td>${vvEstadoBoleto(b, x)}${intentos?`<div><span class="chip warn" title="${esc((b.intentos||[]).map(i=>new Date(i.f).toLocaleString('es-MX')+' · '+(i.info||'')+' · '+[i.ciudad,i.region].filter(Boolean).join(', ')+' · '+(i.ip||'')).join('\n'))}">⚠ ${intentos} intento${intentos>1?'s':''} en otro dispositivo</span></div>`:''}</td>
+        <td class="small">${esc(b.dispInfo || (b.disp ? 'Dispositivo '+b.disp : '—'))}</td>
+        <td class="small">${esc(donde||'—')}${b.ip?`<div class="muted num">IP ${esc(b.ip)}</div>`:''}</td>
+        <td class="small">${esc(vvHace(b.ultima))}</td>
+        <td class="r"><div class="row" style="justify-content:flex-end;gap:6px">
+          <a class="btn sm ok" href="https://wa.me/?text=${encodeURIComponent(vvMensaje(b, ev && b.evento===ev.id ? ev : null))}" target="_blank" rel="noopener">WhatsApp</a>
+          <button class="btn sm" data-act="vv-copiar" data-txt="${esc(vvMensaje(b, ev && b.evento===ev.id ? ev : null))}">Copiar</button>
+          ${b.disp?`<button class="btn sm" data-act="vv-boleto" data-a="liberar" data-u="${esc(b.u)}" title="Permite entrar desde otro dispositivo">Liberar</button>`:''}
+          ${b.bloqueado?`<button class="btn sm" data-act="vv-boleto" data-a="desbloquear" data-u="${esc(b.u)}">Desbloquear</button>`:`<button class="btn sm danger" data-act="vv-boleto" data-a="bloquear" data-u="${esc(b.u)}">Bloquear</button>`}
+          <button class="btn sm ghost" data-act="vv-boleto" data-a="borrar" data-u="${esc(b.u)}" aria-label="Borrar boleto">✕</button></div></td></tr>`; }).join('')}</tbody></table></div>`
+      : `<p class="muted" style="margin:0">Todavía no hay boletos.</p>`}
+    <p class="small muted" style="margin:12px 0 0"><b>Liberar</b>: el cliente cambió de celular y necesita entrar desde otro. <b>Bloquear</b>: lo saca al momento y ya no puede entrar.</p></div>`;
+  return h;
+}
+async function vvAccion(accion, body, okMsg){
+  try{ const j = await vvApi(accion, body||{}); if(okMsg) toast(okMsg); await vvCargar(); return j; }
+  catch(e){ toast(e.message); return null; }
+}
+
 function avisoAgenda(){
   const p = proximosEventos()[0]; if(!p) return '';
   const dd = diasPara(p.fecha); if(dd==null || dd>7) return '';
@@ -15607,6 +15709,26 @@ document.addEventListener('click', async e=>{
   switch(act){
     case 'vista': if($('#modal-root').innerHTML) cerrarModal(); S.vista = t.dataset.v; S.pick=null; history.replaceState(null,'','#'+S.vista); guardarLocal(); window.scrollTo(0,0); render(); break;
     case 'cerrar': cerrarModal(); break;
+    case 'vv-recargar': S.vv = null; render(); break;
+    case 'vv-copiar': { const txt = t.dataset.txt||''; try{ await navigator.clipboard.writeText(txt); toast('Copiado'); }catch{ const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); toast('Copiado'); }catch{ toast('No se pudo copiar'); } ta.remove(); } break; }
+    case 'vv-encender': t.disabled = true; t.textContent = 'Encendiendo…'; await vvAccion('encender', {}, 'Encendiendo. Tarda de 3 a 6 minutos.'); break;
+    case 'vv-apagar': confirmar('Apagar transmisión', 'Se corta el video para todos y el servidor se borra para que <b>deje de cobrar</b>. Los boletos se quedan como están.', 'Apagar', ()=>vvAccion('apagar', {}, 'Transmisión apagada'), true); break;
+    case 'vv-borrar-ip': confirmar('Borrar dirección fija', 'Dejas de pagar la dirección fija (unos 3 dólares al mes). La próxima vez que enciendas te saldrá un <b>servidor nuevo</b> y tendrás que cambiarlo en OBS.', 'Borrar', ()=>vvAccion('borrar-ip', {}, 'Dirección borrada'), true); break;
+    case 'vv-nuevo-evento': { const a = agenda ? (agenda().eventos||[]).filter(e2=>e2.fecha>=new Date().toISOString().slice(0,10)).sort((p,q)=>p.fecha.localeCompare(q.fecha))[0] : null;
+      modal(`<h3>Nuevo evento en vivo</h3><p class="small muted" style="margin:0">Los boletos de eventos anteriores dejarán de servir.</p><label class="f"><span>Nombre del evento</span><input type="text" id="vv-en" value="${esc(a ? (a.titulo||a.nombre||'') : '')}" placeholder="Ej. Derby de Feria Tecate"></label><label class="f"><span>Precio del boleto (opcional)</span><input type="number" id="vv-ep" inputmode="decimal" placeholder="0"></label><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn pri" data-act="vv-evento-ok">Crear evento</button></div>`); break; }
+    case 'vv-evento-ok': { const nombre = ($('#vv-en')||{}).value||''; const precio = ($('#vv-ep')||{}).value||0; cerrarModal(); await vvAccion('evento', {nombre, precio}, 'Evento creado'); break; }
+    case 'vv-terminar': confirmar('Terminar evento', 'Los boletos de este evento dejan de servir y se corta el video a quien esté viendo.', 'Terminar', ()=>vvAccion('evento-editar', {activo:false}, 'Evento terminado'), true); break;
+    case 'vv-reabrir': await vvAccion('evento-editar', {activo:true}, 'Evento reabierto'); break;
+    case 'vv-crear': { const n = parseInt(($('#vv-n')||{}).value,10)||1; const nombre = (($('#vv-cli')||{}).value||'').trim(); t.disabled = true;
+      const j = await vvAccion('boletos', {n, nombre}); t.disabled = false; if(!j) break; const ev = S.vv.datos && S.vv.datos.evento;
+      modal(`<h3>${j.boletos.length===1?'Boleto creado':j.boletos.length+' boletos creados'}</h3><div class="tw"><table><tbody>${j.boletos.map(b=>`<tr><td><b class="num">${esc(b.u)}</b> · <span class="num">${esc(b.p)}</span>${b.nombre?`<div class="small muted">${esc(b.nombre)}</div>`:''}</td><td class="r"><div class="row" style="justify-content:flex-end;gap:6px"><a class="btn sm ok" href="https://wa.me/?text=${encodeURIComponent(vvMensaje(b, ev))}" target="_blank" rel="noopener">WhatsApp</a><button class="btn sm" data-act="vv-copiar" data-txt="${esc(vvMensaje(b, ev))}">Copiar</button></div></td></tr>`).join('')}</tbody></table></div><div class="row" style="justify-content:flex-end"><button class="btn pri" data-act="cerrar">Listo</button></div>`);
+      const cli = $('#vv-cli'); if(cli) cli.value = ''; break; }
+    case 'vv-boleto': { const u = t.dataset.u, ac = t.dataset.a;
+      if(ac==='borrar') confirmar('Borrar boleto', `El boleto <b>${esc(u)}</b> deja de existir. Si alguien lo está usando, se le corta.`, 'Borrar', ()=>vvAccion('boleto', {u, accion:'borrar'}, 'Boleto borrado'), true);
+      else if(ac==='bloquear') confirmar('Bloquear boleto', `<b>${esc(u)}</b> se saca de la transmisión en segundos y ya no podrá entrar.`, 'Bloquear', ()=>vvAccion('boleto', {u, accion:'bloquear'}, 'Boleto bloqueado'), true);
+      else await vvAccion('boleto', {u, accion:ac}, ac==='liberar' ? 'Listo: ya puede entrar desde otro dispositivo' : 'Boleto desbloqueado');
+      break; }
+    case 'vv-limpiar': confirmar('Borrar boletos viejos', 'Se borran los boletos de eventos pasados. Los del evento actual no se tocan.', 'Borrar', ()=>vvAccion('limpiar', {}, 'Boletos viejos borrados'), true); break;
     case 'guardar': {
       const ae = document.activeElement; if(ae && ae !== t && ae.blur) ae.blur();
       await new Promise(r=>setTimeout(r, 80));
@@ -15748,13 +15870,13 @@ document.addEventListener('click', async e=>{
       cv.toBlob(b=>{ if(b) descargar(slug(d.nombre)+(t.dataset.cual==='cartel'?'-cartel':'-resultados')+'.png', b); else toast('No se pudo crear la imagen'); }, 'image/png'); break; }
     case 'nube-respaldos': {
       modal(`<h3>Respaldos de la nube</h3><p class="small muted" style="margin:0">La nube guarda cómo estaban tus datos al final de cada hora. Si algo se borró o se capturó mal, puedes regresar a un respaldo.</p><div id="rs-lista"><p class="muted">Cargando…</p></div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cerrar</button></div>`);
-      try{ const r = await fetch('/api/respaldos', {cache:'no-store'}); const j = await r.json(); const el = $('#rs-lista');
+      try{ const c0 = S.redClave || lsGet(LS+'-clave'); const r = await fetch('/api/respaldos', {cache:'no-store', headers: c0 ? {'X-Clave': btoa(unescape(encodeURIComponent(c0)))} : {}}); const j = await r.json(); const el = $('#rs-lista');
         el.innerHTML = (j.respaldos||[]).length ? `<div class="tw"><table><tbody>${j.respaldos.map(k=>{ const [f,hh] = k.split('_'); return `<tr><td class="num">${esc(f)}</td><td class="num">${esc((hh||'').replace('h',''))}:00 h (UTC)</td><td class="r"><button class="btn sm" data-act="nube-restaurar" data-k="${esc(k)}">Restaurar</button></td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted">Todavía no hay respaldos.</p>';
       }catch{ $('#rs-lista').innerHTML = '<p class="err">Se necesita señal para ver los respaldos de la nube.</p>'; }
       break; }
     case 'nube-restaurar': { const k = t.dataset.k;
       confirmar('Restaurar respaldo', `Tus derbis regresarán a como estaban en el respaldo <b>${esc(k)}</b>. Lo que se capturó después se perderá.`, 'Restaurar', async ()=>{
-        try{ const r = await fetch('/api/respaldo/'+encodeURIComponent(k), {cache:'no-store'}); const e = await r.json(); const docs = e.docs||{};
+        try{ const c0 = S.redClave || lsGet(LS+'-clave'); const r = await fetch('/api/respaldo/'+encodeURIComponent(k), {cache:'no-store', headers: c0 ? {'X-Clave': btoa(unescape(encodeURIComponent(c0)))} : {}}); const e = await r.json(); const docs = e.docs||{};
           const nuevos = {}; Object.entries(docs).forEach(([pth,v])=>{ if(pth.startsWith('derbis/')) nuevos[pth.slice(7)] = v; });
           Object.keys(S.derbis).forEach(id=>{ if(!nuevos[id]) queueWrite('derbis/'+id, null); });
           Object.entries(nuevos).forEach(([id,v])=>{ v.actualizado = Date.now(); queueWrite('derbis/'+id, v); });

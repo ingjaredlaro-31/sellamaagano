@@ -208,7 +208,8 @@ async function accesoAdmin(req, accion) {
       if (b.accion === "liberar-todos") { a.disps = []; a.intentos = []; }
       if (b.accion === "bloquear") a.bloqueado = true;
       if (b.accion === "desbloquear") a.bloqueado = false;
-      if (b.accion === "codigo") a.codigo = String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000));
+      if (b.accion === "codigo") a.codigo = /^\d{4,6}$/.test(String(b.codigo || "")) ? String(b.codigo) : String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000));
+      if (b.accion === "nombre-disp") { const di = (a.disps || []).find(x => x.id === b.disp); if (di) di.nombre = String(b.nombre || "").slice(0, 40); }
       if (b.accion === "limpiar-intentos") a.intentos = [];
       const w = await st.setJSON(kA(d, pid), a, r ? { onlyIfMatch: r.etag } : { onlyIfNew: true });
       if (w && w.modified === false) continue;
@@ -324,7 +325,7 @@ function geoDe(req, context) {
     ciudad: g.city || "", region: g.subdivision?.name || "", pais: g.country?.code || ""
   };
 }
-const publico = b => ({ u: b.u, p: b.p, evento: b.evento, nombre: b.nombre || "", creado: b.creado, disp: b.disp ? b.disp.slice(0, 6) : "", dispInfo: b.dispInfo || "", ip: b.ip || "", ciudad: b.ciudad || "", region: b.region || "", pais: b.pais || "", primera: b.primera || 0, ultima: b.ultima || 0, bloqueado: !!b.bloqueado, intentos: b.intentos || [] });
+const publico = b => ({ u: b.u, p: b.p, evento: b.evento, nombre: b.nombre || "", creado: b.creado, disp: b.disp ? b.disp.slice(0, 6) : "", dispInfo: b.dispInfo || "", ip: b.ip || "", ciudad: b.ciudad || "", region: b.region || "", pais: b.pais || "", primera: b.primera || 0, ultima: b.ultima || 0, bloqueado: !!b.bloqueado, intentos: b.intentos || [], cliente: b.cliente || "", tel: b.tel || "", monto: b.monto ?? null, pagado: b.pagado !== false, metodo: b.metodo || "", ref: b.ref || "", pagadoEn: b.pagadoEn || 0 });
 
 /* ============================== EN VIVO: Vultr ============================== */
 const VULTR = () => env("VULTR_API_BASE") || "https://api.vultr.com/v2";
@@ -543,7 +544,7 @@ async function vivoAdmin(req, accion) {
         const lista = (await boletos()).map(publico).sort((a, z) => (z.creado || 0) - (a.creado || 0));
         const ahora = Date.now();
         const obs = c.ipFija ? { servidor: "rtmp://" + c.ipFija, clave: "envivo?user=obs&pass=" + await jwt(c, { sub: "obs", iat: ahoraS(), exp: ahoraS() + 3 * 365 * 86400, mediamtx_permissions: [{ action: "publish", path: "envivo" }] }) } : null;
-        return J({ ok: true, ahora, evento: c.evento, venta: c.venta || null, servidor: srv, obs, ipFija: c.ipFija || "", tieneClave: !!env("VULTR_API_KEY"), boletos: lista, activoMs: VIVO_ACTIVO_MS });
+        return J({ ok: true, ahora, evento: c.evento, venta: c.venta || null, partidosVen: c.partidosVen === true, servidor: srv, obs, ipFija: c.ipFija || "", tieneClave: !!env("VULTR_API_KEY"), boletos: lista, activoMs: VIVO_ACTIVO_MS });
       }
       case "evento": {
         const nombre = String(b.nombre || "").trim().slice(0, 120) || "Evento en vivo";
@@ -558,10 +559,11 @@ async function vivoAdmin(req, accion) {
         if (!c.evento) return J({ error: "Primero crea el evento." }, 400);
         const n = Math.max(1, Math.min(200, parseInt(b.n, 10) || 1));
         const nombre = String(b.nombre || "").slice(0, 80);
+        const pago = { tel: String(b.tel || "").slice(0, 20), monto: b.monto === "" || b.monto == null ? (c.evento.precio || 0) : Number(b.monto) || 0, pagado: b.pagado !== false, metodo: String(b.metodo || "").slice(0, 30), ref: String(b.ref || "").slice(0, 60) };
         const hechos = [];
         for (let i = 0; i < n; i++) {
           let u; do { u = "JR" + azar(4); } while (await boleto(u));
-          const t = { u, p: azar(6, "0123456789"), evento: c.evento.id, nombre: n === 1 ? nombre : (nombre ? nombre + " " + (i + 1) : ""), creado: Date.now() + i, disp: "", bloqueado: false };
+          const t = { u, p: azar(6, "0123456789"), evento: c.evento.id, nombre: n === 1 ? nombre : (nombre ? nombre + " " + (i + 1) : ""), creado: Date.now() + i, disp: "", bloqueado: false, cliente: nombre, ...pago, pagadoEn: pago.pagado ? Date.now() : 0 };
           await guardarBoleto(t); hechos.push(publico(t));
         }
         return J({ ok: true, boletos: hechos });
@@ -574,6 +576,14 @@ async function vivoAdmin(req, accion) {
         if (b.accion === "bloquear") t.bloqueado = true;
         if (b.accion === "desbloquear") t.bloqueado = false;
         if (b.accion === "nombre") t.nombre = String(b.nombre || "").slice(0, 80);
+        if (b.accion === "pago") {
+          if (b.nombre != null) { t.nombre = String(b.nombre).slice(0, 80); t.cliente = t.nombre; }
+          if (b.tel != null) t.tel = String(b.tel).slice(0, 20);
+          if (b.monto != null) t.monto = Number(b.monto) || 0;
+          if (b.metodo != null) t.metodo = String(b.metodo).slice(0, 30);
+          if (b.ref != null) t.ref = String(b.ref).slice(0, 60);
+          if (b.pagado != null) { const ya = t.pagado !== false; t.pagado = !!b.pagado; if (t.pagado && !ya) t.pagadoEn = Date.now(); if (!t.pagado) t.pagadoEn = 0; }
+        }
         await guardarBoleto(t);
         return J({ ok: true });
       }
@@ -586,6 +596,10 @@ async function vivoAdmin(req, accion) {
       case "venta": {
         const t = (k, n = 120) => String(b[k] ?? "").trim().slice(0, n);
         await guardarCfg(x => { x.venta = { activa: !!b.activa, whatsapp: t("whatsapp", 20), banco: t("banco", 60), titular: t("titular", 80), cuenta: t("cuenta", 30), clabe: t("clabe", 30), tarjeta: t("tarjeta", 30), oxxo: t("oxxo", 120), nota: t("nota", 400) }; });
+        return J({ ok: true });
+      }
+      case "opciones": {
+        await guardarCfg(x => { if (b.partidosVen != null) x.partidosVen = !!b.partidosVen; });
         return J({ ok: true });
       }
       case "encender": await encender(req, c); return J({ ok: true });
@@ -655,8 +669,8 @@ export default async (req, context) => {
       const { e } = await leer();
       const adm = (await esAdmin(req, e)) === true;
       const acc = adm ? null : await accesoDe(req, e);
-      if (!adm && !(acc && acc.ok && acc.t === "pantalla")) return J({ ok: false }, 403);
       const c = await cfgVivo();
+      if (!adm && !(acc && acc.ok && (acc.t === "pantalla" || (acc.t === "partido" && c.partidosVen === true)))) return J({ ok: false }, 403);
       const srv = c.servidor && c.servidor.id && c.servidor.listo ? c.servidor : null;
       if (!srv) return J({ ok: true, servidor: false });
       return J({ ok: true, servidor: true, url: (env("VIVO_ESQUEMA") || "https") + "://" + srv.host + "/envivo/index.m3u8", jwt: await jwt(c, { sub: "pantalla", iat: ahoraS(), exp: ahoraS() + 300, mediamtx_permissions: [{ action: "read", path: "envivo" }] }) });

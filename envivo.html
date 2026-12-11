@@ -6,6 +6,9 @@
 <title>SE LLAMA A GANO · En vivo</title>
 <meta name="theme-color" content="#0d0f13">
 <meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" id="fav">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -104,7 +107,7 @@ footer{text-align:center;color:var(--muted);font-size:.78rem;padding:16px 16px c
   <a class="atras" href="./" aria-label="Regresar al inicio" title="Regresar al inicio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></a>
   <img data-logo alt="">
   <div class="t"><small>Transmisión en vivo</small><b>SE LLAMA A GANO</b></div>
-  <div class="der"><span id="quien" hidden style="display:contents"><span class="chip" id="q-u"></span><button class="btn sm" id="salir">Salir</button></span><a class="btn sm" href="./">Inicio</a></div>
+  <div class="der"><span id="quien" hidden style="display:contents"><span class="chip" id="q-u"></span><button class="btn sm" id="salir">Salir</button></span><button class="btn sm" id="b-inst" hidden style="background:#1f7a45;border-color:transparent">📲 App</button><a class="btn sm" href="./">Inicio</a></div>
 </header>
 
 <main>
@@ -334,6 +337,17 @@ document.addEventListener('click', async function(e){
   try{ await navigator.clipboard.writeText(b.dataset.copiar); b.textContent = '¡Copiado!'; }catch(_){ b.textContent = b.dataset.copiar; }
   setTimeout(function(){ b.textContent = 'Copiar'; }, 1800);
 });
+
+/* ---------- descargar app ---------- */
+var pInst = null, instalada = false; try{ instalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }catch(e){}
+if(!instalada) $('#b-inst').hidden = false;
+addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); pInst = e; });
+$('#b-inst').onclick = function(){
+  if(pInst){ pInst.prompt(); pInst = null; return; }
+  var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  alert(ios ? 'En Safari: toca Compartir (cuadrito con flecha) y elige "Agregar a inicio".' : 'En Chrome: toca el menú ⋮ y elige "Instalar app" o "Agregar a pantalla principal".');
+};
+if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function(){});
 
 /* ---------- inicio ---------- */
 if(S.token) iniciar(); else verLogin('');

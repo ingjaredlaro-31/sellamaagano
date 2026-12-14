@@ -306,7 +306,7 @@ function cuandoDe(e) {
 function evPublico(e, c) {
   const p = precioDe(e);
   return { id: e.id, nombre: e.nombre, fecha: e.fecha || "", hora: e.hora || "", lugar: e.lugar || "", cuando: cuandoDe(e), precio: Number(e.precio) || 0, precioPreventa: Number(e.precioPreventa) || 0, preventaHasta: e.preventaHasta || "", preventaVigente: p.preventaVigente, montoActual: p.monto, tipo: p.tipo,
-    enVenta: e.enVenta !== false && !e.terminado && !!(c.venta && c.venta.activa), actual: e.id === c.actualId, enLinea: e.id === c.actualId && !!(c.servidor && c.servidor.listo), terminado: !!e.terminado };
+    enVenta: e.enVenta !== false && !e.terminado, actual: e.id === c.actualId, enLinea: e.id === c.actualId && !!(c.servidor && c.servidor.listo), terminado: !!e.terminado };
 }
 async function guardarCfg(fn) {
   const st = vivo();
@@ -767,7 +767,7 @@ async function vivoSolicitar(req, context) {
   const cta = b.token ? await cuentaDe(c, b.token) : null;
   if (cta) Object.assign(b, { nombre: cta.nombre, edad: cta.edad, tel: cta.tel, correo: cta.correo, ciudad: cta.ciudad, estado: cta.estado, pais: cta.pais });
   const evS = c.eventos.find(e => e.id === (b.evento || c.actualId));
-  if (!evS || evS.terminado || evS.enVenta === false || !(c.venta && c.venta.activa)) return J({ ok: false, mensaje: "La venta de entradas para este evento no está abierta." }, 403);
+  if (!evS || evS.terminado || evS.enVenta === false) return J({ ok: false, mensaje: "La venta de entradas para este evento no está abierta." }, 403);
   if (cta) { const ya = (await solicitudes()).find(x => x.cuenta === cta.id && x.evento === evS.id && x.estado !== "rechazado"); if (ya) return J({ ok: false, mensaje: ya.estado === "aprobado" ? "Ya tienes acceso a este evento." : "Ya tienes una solicitud en revisión para este evento." }, 409); }
   const pr = precioDe(evS);
   const s = k => String(b[k] ?? "").trim();
@@ -835,10 +835,10 @@ export default async (req, context) => {
     if (ruta === "vivo/anuncio") {
       const c = await cfgVivo();
       const lista = c.eventos.filter(e => !e.terminado && e.visible !== false).map(e => evPublico(e, c)).sort((a, z) => (z.actual - a.actual) || (a.fecha || "9").localeCompare(z.fecha || "9"));
-      const v = c.venta && c.venta.activa ? c.venta : null;
+      const v = c.venta ? { ...c.venta, activa: c.venta.activa !== false } : null;
       const prin = lista.find(e => e.actual && e.enVenta) || lista.find(e => e.enVenta) || lista.find(e => e.actual) || null;
       const ev = prin ? { id: prin.id, nombre: prin.nombre, precio: prin.montoActual, precioNormal: prin.precio, tipo: prin.tipo, cuando: prin.cuando } : null;
-      return J({ ok: true, activo: !!(prin && prin.enVenta), evento: ev, eventos: lista, venta: v, enLinea: !!(c.servidor && c.servidor.listo) }, 200, { "cache-control": "no-store" });
+      return J({ ok: true, activo: !!(prin && prin.enVenta && v && v.activa), evento: ev, eventos: lista, venta: v, enLinea: !!(c.servidor && c.servidor.listo) }, 200, { "cache-control": "no-store" });
     }
     if (ruta === "acceso/entrar" && req.method === "POST") return await accesoEntrar(req, context);
     if (ruta.startsWith("acceso/admin/")) return await accesoAdmin(req, ruta.slice(13));

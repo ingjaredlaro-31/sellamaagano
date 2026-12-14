@@ -548,7 +548,8 @@ async function vivoAdmin(req, accion) {
         const lista = (await boletos()).map(publico).sort((a, z) => (z.creado || 0) - (a.creado || 0));
         const ahora = Date.now();
         const obs = c.ipFija ? { servidor: "rtmp://" + c.ipFija, clave: "envivo?user=obs&pass=" + await jwt(c, { sub: "obs", iat: ahoraS(), exp: ahoraS() + 3 * 365 * 86400, mediamtx_permissions: [{ action: "publish", path: "envivo" }] }) } : null;
-        return J({ ok: true, ahora, evento: c.evento, venta: c.venta || null, partidosVen: c.partidosVen === true, bloqueoEstricto: c.bloqueoEstricto !== false, servidor: srv, obs, ipFija: c.ipFija || "", tieneClave: !!env("VULTR_API_KEY"), boletos: lista, activoMs: VIVO_ACTIVO_MS });
+        const sols = (await solicitudes()).map(solPublica).sort((a, z) => (z.creado || 0) - (a.creado || 0)).slice(0, 300);
+        return J({ ok: true, solicitudes: sols, ahora, evento: c.evento, venta: c.venta || null, partidosVen: c.partidosVen === true, bloqueoEstricto: c.bloqueoEstricto !== false, servidor: srv, obs, ipFija: c.ipFija || "", tieneClave: !!env("VULTR_API_KEY"), boletos: lista, activoMs: VIVO_ACTIVO_MS });
       }
       case "evento": {
         const nombre = String(b.nombre || "").trim().slice(0, 120) || "Evento en vivo";
@@ -609,6 +610,14 @@ async function vivoAdmin(req, accion) {
         await guardarCfg(x => { if (b.partidosVen != null) x.partidosVen = !!b.partidosVen; if (b.bloqueoEstricto != null) x.bloqueoEstricto = !!b.bloqueoEstricto; });
         return J({ ok: true });
       }
+      case "sol-aprobar": case "sol-rechazar": case "sol-borrar": return await solAdmin(b, accion, c);
+      case "evidencia": {
+        const id = String(new URL(req.url).searchParams.get("id") || "").replace(/[^a-z0-9]/gi, "");
+        const sol = await vivo().get(kS(id), { type: "json" });
+        const m = sol && /^data:(image\/[a-z]+);base64,(.+)$/.exec(sol.img || "");
+        if (!m) return J({ error: "Sin foto" }, 404);
+        return new Response(Buffer.from(m[2], "base64"), { headers: { "content-type": m[1], "cache-control": "private, no-store" } });
+      }
       case "encender": await encender(req, c); return J({ ok: true });
       case "apagar": await apagar(c); return J({ ok: true });
       case "borrar-ip": {
@@ -623,6 +632,64 @@ async function vivoAdmin(req, accion) {
     const msj = { "falta-clave": "Falta la clave de Vultr en Netlify (VULTR_API_KEY).", "clave-mala": "Vultr rechazó la clave. Revisa que esté bien copiada y que en Vultr esté permitido 'Allow All IPv4'.", "vultr-red": "No se pudo conectar con Vultr. Intenta de nuevo en un minuto." }[e?.codigo] || ("Vultr respondió con un error" + (e?.detalle ? ": " + e.detalle : "") + ". Intenta de nuevo.");
     return J({ error: msj, codigo: e?.codigo || "error" }, 502);
   }
+}
+
+/* ============================== EN VIVO: solicitudes de compra desde la página ============================== */
+const kS = id => "s/" + id;
+const IMG_OK = /^data:image\/(jpeg|png|webp);base64,/;
+async function solicitudes() {
+  const st = vivo(); const { blobs } = await st.list({ prefix: "s/" });
+  return (await Promise.all(blobs.map(x => st.get(x.key, { type: "json" })))).filter(Boolean);
+}
+const solPublica = s => { const { token, img, ...r } = s; return { ...r, conImg: !!s.img }; };
+async function vivoSolicitar(req, context) {
+  let b; try { const t = await req.text(); if (t.length > 900000) return J({ ok: false, mensaje: "La foto es muy pesada." }, 413); b = JSON.parse(t); } catch { return J({ ok: false, mensaje: "Datos inválidos." }, 400); }
+  const c = await cfgVivo();
+  if (!c.evento || !c.evento.activo || !(c.venta && c.venta.activa)) return J({ ok: false, mensaje: "La venta de entradas no está abierta por ahora." }, 403);
+  const s = k => String(b[k] ?? "").trim();
+  const edad = parseInt(b.edad, 10);
+  if (s("nombre").length < 3) return J({ ok: false, mensaje: "Escribe tu nombre completo." }, 400);
+  if (!(edad >= 18 && edad <= 110)) return J({ ok: false, mensaje: "Debes ser mayor de edad para comprar." }, 400);
+  if (s("tel").replace(/\D/g, "").length < 10) return J({ ok: false, mensaje: "Escribe tu WhatsApp a 10 dígitos." }, 400);
+  if (b.img && !IMG_OK.test(b.img)) return J({ ok: false, mensaje: "La foto no es válida." }, 400);
+  const g = geoDe(req, context);
+  // límite: 6 solicitudes por hora por conexión
+  const st = vivo(); const rk = "rl/" + (g.ip || "x").replace(/[^0-9a-f.:]/gi, "") + "/" + new Date().toISOString().slice(0, 13);
+  const n = (await st.get(rk, { type: "json" })) || 0;
+  if (n >= 6) return J({ ok: false, mensaje: "Demasiadas solicitudes. Intenta más tarde o escríbenos por WhatsApp." }, 429);
+  await st.setJSON(rk, n + 1);
+  const id = Date.now().toString(36) + azar(4).toLowerCase();
+  const sol = { id, folio: "C-" + azar(5), token: b64u(crypto.getRandomValues(new Uint8Array(18))), evento: c.evento.id, estado: "pendiente", creado: Date.now(),
+    nombre: s("nombre").slice(0, 80), edad, ciudad: s("ciudad").slice(0, 60), estadoMx: s("estado").slice(0, 60), pais: s("pais").slice(0, 40), tel: s("tel").slice(0, 20), correo: s("correo").slice(0, 80), enterado: s("enterado").slice(0, 60), metodo: s("metodo").slice(0, 30), ref: s("ref").slice(0, 60), nota: s("nota").slice(0, 300),
+    img: b.img || "", imgEn: b.img ? Date.now() : 0, monto: c.evento.precio || 0, ip: g.ip, geo: [g.ciudad, g.region, g.pais].filter(Boolean).join(", ") };
+  await st.setJSON(kS(id), sol);
+  return J({ ok: true, id, token: sol.token, folio: sol.folio });
+}
+async function vivoSolicitud(req) {
+  let b; try { const t = await req.text(); if (t.length > 900000) return J({ ok: false, mensaje: "La foto es muy pesada." }, 413); b = JSON.parse(t); } catch { return J({ ok: false }, 400); }
+  const st = vivo(); const sol = await st.get(kS(String(b.id || "").replace(/[^a-z0-9]/gi, "")), { type: "json" });
+  if (!sol || sol.token !== b.token) return J({ ok: false, mensaje: "No encontramos tu solicitud." }, 404);
+  if (b.img) { if (!IMG_OK.test(b.img)) return J({ ok: false, mensaje: "La foto no es válida." }, 400); sol.img = b.img; sol.imgEn = Date.now(); if (sol.estado === "rechazado") sol.estado = "pendiente"; await st.setJSON(kS(sol.id), sol); }
+  const c = await cfgVivo();
+  const out = { ok: true, folio: sol.folio, estado: sol.estado, motivo: sol.motivo || "", conImg: !!sol.img, evento: c.evento && c.evento.id === sol.evento ? { nombre: c.evento.nombre, cuando: c.evento.cuando || "", precio: c.evento.precio || 0 } : null };
+  if (sol.estado === "aprobado" && sol.u) { const t = await boleto(sol.u); if (t) { out.usuario = t.u; out.clave = t.p; } }
+  return J(out);
+}
+async function solAdmin(b, accion, c) {
+  const st = vivo(); const id = String(b.id || "").replace(/[^a-z0-9]/gi, "");
+  const sol = await st.get(kS(id), { type: "json" }); if (!sol) return J({ error: "No existe" }, 404);
+  if (accion === "sol-aprobar") {
+    if (sol.estado === "aprobado" && sol.u) return J({ ok: true, u: sol.u });
+    if (!c.evento || c.evento.id !== sol.evento) return J({ error: "La solicitud es de otro evento." }, 400);
+    let u; do { u = "JR" + azar(4); } while (await boleto(u));
+    const t = { u, p: azar(6, "0123456789"), evento: sol.evento, nombre: sol.nombre, cliente: sol.nombre, tel: sol.tel, monto: b.monto != null && b.monto !== "" ? Number(b.monto) || 0 : sol.monto, metodo: b.metodo || sol.metodo, ref: sol.ref || sol.folio, canal: "En línea", pagado: true, pagadoEn: Date.now(), creado: Date.now(), disp: "", bloqueado: false, entregado: Date.now(), solicitud: sol.id };
+    await guardarBoleto(t);
+    sol.estado = "aprobado"; sol.u = u; sol.resuelto = Date.now(); await st.setJSON(kS(id), sol);
+    return J({ ok: true, u });
+  }
+  if (accion === "sol-rechazar") { sol.estado = "rechazado"; sol.motivo = String(b.motivo || "").slice(0, 200); sol.resuelto = Date.now(); await st.setJSON(kS(id), sol); return J({ ok: true }); }
+  if (accion === "sol-borrar") { await st.delete(kS(id)); return J({ ok: true }); }
+  return J({ error: "accion" }, 404);
 }
 
 /* ============================== router ============================== */
@@ -642,7 +709,7 @@ export default async (req, context) => {
     }
     if (ruta === "vivo/anuncio") {
       const c = await cfgVivo();
-      const ev = c.evento && c.evento.activo ? { nombre: c.evento.nombre, precio: c.evento.precio || 0, cuando: c.evento.cuando || "" } : null;
+      const ev = c.evento && c.evento.activo ? { id: c.evento.id, nombre: c.evento.nombre, precio: c.evento.precio || 0, cuando: c.evento.cuando || "" } : null;
       const v = c.venta && c.venta.activa ? c.venta : null;
       return J({ ok: true, activo: !!(ev && v), evento: ev, venta: v, enLinea: !!(c.servidor && c.servidor.listo) }, 200, { "cache-control": "public, max-age=30" });
     }
@@ -682,6 +749,8 @@ export default async (req, context) => {
       if (!srv) return J({ ok: true, servidor: false });
       return J({ ok: true, servidor: true, url: (env("VIVO_ESQUEMA") || "https") + "://" + srv.host + "/envivo/index.m3u8", jwt: await jwt(c, { sub: "pantalla", iat: ahoraS(), exp: ahoraS() + 300, mediamtx_permissions: [{ action: "read", path: "envivo" }] }) });
     }
+    if (ruta === "vivo/solicitar" && req.method === "POST") return await vivoSolicitar(req, context);
+    if (ruta === "vivo/solicitud" && req.method === "POST") return await vivoSolicitud(req);
     if (ruta === "vivo/entrar" && req.method === "POST") return await vivoEntrar(req, context);
     if (ruta === "vivo/latido" && req.method === "POST") return await vivoLatido(req, context);
     if (ruta === "vivo/salir" && req.method === "POST") return await vivoSalir(req);

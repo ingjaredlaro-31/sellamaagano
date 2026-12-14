@@ -118,6 +118,12 @@ main{flex:1;width:100%;max-width:1100px;margin:0 auto;padding:20px 16px 32px}
 .estado-sol{border-radius:14px;padding:14px 16px;margin-bottom:14px;border:2px solid var(--line);background:var(--panel)}
 .estado-sol.pendiente{border-color:var(--oro)}.estado-sol.aprobado{border-color:var(--verde-2)}.estado-sol.rechazado{border-color:var(--bad)}
 .cred{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}.cred div{background:#0f1217;border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}.cred small{display:block;color:var(--muted);font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;font-weight:700}.cred b{font-family:var(--f-d);font-size:1.8rem;letter-spacing:.08em}
+.cta-b{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:14px;font-size:.92rem}
+.precios{display:flex;align-items:flex-end;gap:18px;margin:10px 0 14px}.precios small{display:block;font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.precios .pv b{font-family:var(--f-d);font-size:2.4rem;color:var(--oro);line-height:1}.precios .pn s{font-family:var(--f-d);font-size:1.5rem;color:var(--muted)}
+.ok-acc,.pen-acc,.mal-acc{border-radius:12px;padding:10px 12px;font-size:.95rem}.ok-acc{background:rgba(46,157,92,.14);border:1px solid rgba(46,157,92,.5)}.pen-acc{background:rgba(224,182,90,.1);border:1px solid rgba(224,182,90,.45)}.mal-acc{background:rgba(255,107,107,.1);border:1px solid rgba(255,107,107,.45)}
+.ok-acc small,.pen-acc small{color:var(--muted)} .cu.ok{color:#7be0a4;text-align:center;margin:6px 0 0}
+.tabs-c{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#0f1217;border:1px solid var(--line);border-radius:12px;padding:4px;margin:0 0 14px}.tabs-c button{appearance:none;border:0;background:none;color:var(--muted);font:inherit;font-weight:700;padding:10px;border-radius:9px;cursor:pointer}.tabs-c button.on{background:var(--panel-2);color:var(--txt)}
 footer{text-align:center;color:var(--muted);font-size:.78rem;padding:16px 16px calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 @media (max-width:560px){ .top b{font-size:1.05rem} .ctrl input[type=range]{display:none} main{padding:12px 10px 24px} .marco{border-radius:10px} }
 </style>
@@ -133,9 +139,14 @@ footer{text-align:center;color:var(--muted);font-size:.78rem;padding:16px 16px c
 <main>
   <section id="v-eventos" class="eventos">
     <div class="ev-h"><img class="logo-s" data-logo alt=""><div><small>SE LLAMA A GANO</small><h1>Eventos en vivo</h1></div></div>
-    <div id="mi-sol"></div>
+    <div id="cta-barra"></div>
     <div id="ev-lista"><div class="ev-card cargando"><div class="giro"></div><span>Cargando eventos…</span></div></div>
     <p class="nota"><a href="./" style="color:var(--muted)">← Regresar al inicio</a></p>
+  </section>
+
+  <section class="login" id="v-cuenta" hidden>
+    <button class="volver" type="button" data-ir="eventos">← Eventos</button>
+    <div id="cuenta-in"></div>
   </section>
 
   <section class="login" id="v-compra" hidden>
@@ -155,7 +166,7 @@ footer{text-align:center;color:var(--muted);font-size:.78rem;padding:16px 16px c
       <button class="btn pri" type="submit" id="l-btn">Entrar a ver</button>
     </form>
     <div class="aviso"><span aria-hidden="true">⚠️</span><span>Tu acceso es para <b>un solo dispositivo</b>. Si lo abres en otro celular o computadora, tu usuario queda <b>eliminado</b> y <b>no hay reembolso</b>. Para cualquier cambio avisa a administración.</span></div>
-    <button class="btn" type="button" data-ir="compra" style="width:100%;margin-top:14px">🎟️ ¿No tienes acceso? Compra tu entrada</button>
+    <button class="btn" type="button" data-ir="eventos" style="width:100%;margin-top:14px">🎟️ ¿No tienes acceso? Ver eventos y comprar</button>
     <p class="nota" hidden>¿No tienes boleto? Pídelo por WhatsApp al <a href="https://wa.me/529181255735?text=Hola%2C%20quiero%20un%20boleto%20para%20ver%20el%20evento%20en%20vivo" target="_blank" rel="noopener">918-125-5735</a></p>
   </section>
   <section class="compra" id="compra" hidden></section>
@@ -211,13 +222,13 @@ async function api(ruta, cuerpo){
 /* ---------- pantallas ---------- */
 function verLogin(msg){
   pararTodo();
-  $('#v-player').hidden = true; $('#quien').hidden = true; $('#v-compra').hidden = true;
+  $('#v-player').hidden = true; $('#quien').hidden = true; $('#v-compra').hidden = true; $('#v-cuenta').hidden = true;
   if(msg){ $('#v-eventos').hidden = true; $('#v-login').hidden = false; } else { $('#v-login').hidden = true; $('#v-eventos').hidden = false; pintarEventos(); }
   $('#l-err').textContent = msg || '';
   if(S.usuario) $('#l-u').value = S.usuario;
 }
 function verPlayer(){
-  $('#v-login').hidden = true; $('#v-eventos').hidden = true; $('#v-compra').hidden = true; $('#v-player').hidden = false; $('#quien').hidden = false;
+  $('#v-login').hidden = true; $('#v-eventos').hidden = true; $('#v-compra').hidden = true; $('#v-cuenta').hidden = true; $('#v-player').hidden = false; $('#quien').hidden = false;
   $('#q-u').textContent = '🎟️ ' + S.usuario;
   ponerMarca(); clearInterval(S.marcaT); S.marcaT = setInterval(moverMarca, 5000); moverMarca();
 }
@@ -344,97 +355,97 @@ window.addEventListener('online', function(){ if(S.activo) latido(); });
 iconos();
 
 
-/* ---------- eventos, compra y solicitud ---------- */
+/* ---------- eventos, cuenta y compra ---------- */
 function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function money(n){ return '$' + Math.round(n||0).toLocaleString('es-MX'); }
-var AN = null, SOL = null; try{ SOL = JSON.parse(LS.get('sla-sol')||'null'); }catch(e){}
-function vista(v){ ['eventos','compra','login'].forEach(function(k){ $('#v-'+k).hidden = k !== v; }); if(v !== 'login') $('#v-player').hidden = true; window.scrollTo(0,0); if(v==='compra') pintarCompra(1); if(v==='eventos') pintarEventos(); }
-document.addEventListener('click', function(e){ var b = e.target.closest('[data-ir]'); if(!b) return; e.preventDefault(); vista(b.getAttribute('data-ir')); });
-async function anuncio(){
-  try{ var r = await fetch('/api/vivo/anuncio', {cache:'no-store'}); AN = await r.json(); }catch(e){ AN = AN || null; }
-  if(!$('#v-eventos').hidden) pintarEventos();
+var AN = null, CTA = null, MIS = null, PEND = null;
+try{ CTA = JSON.parse(LS.get('sla-cta')||'null'); }catch(e){}
+async function post(ruta, cuerpo){ var r = await fetch(ruta, {method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body: JSON.stringify(cuerpo)}); var j = {}; try{ j = await r.json(); }catch(e){} j._s = r.status; return j; }
+function vista(v){ ['eventos','compra','login','cuenta'].forEach(function(k){ var el = $('#v-'+k); if(el) el.hidden = k !== v; }); if(v !== 'login') $('#v-player').hidden = true; window.scrollTo(0,0); if(v==='eventos') pintarEventos(); if(v==='cuenta') pintarCuenta(PEND ? 'registro' : 'entrar'); }
+document.addEventListener('click', function(e){
+  var b = e.target.closest('[data-ir]'); if(b){ e.preventDefault(); vista(b.getAttribute('data-ir')); return; }
+  var c = e.target.closest('[data-comprar]'); if(c){ e.preventDefault(); comprar(c.getAttribute('data-comprar')); return; }
+  var v = e.target.closest('[data-ver]'); if(v){ e.preventDefault(); var a = MIS && MIS.accesos[v.getAttribute('data-ver')]; if(a && a.usuario){ vista('login'); $('#l-u').value = a.usuario; $('#l-p').value = a.clave; $('#f-login').requestSubmit(); } return; }
+  if(e.target.closest('[data-salir-cta]')){ CTA = null; MIS = null; LS.del('sla-cta'); pintarBarraCta(); vista('eventos'); }
+});
+async function anuncio(){ try{ var r = await fetch('/api/vivo/anuncio', {cache:'no-store'}); AN = await r.json(); }catch(e){} if(!$('#v-eventos').hidden) pintarEventos(); }
+async function cargarMis(){ if(!CTA) return; var j = await post('/api/cuenta/mis', {token:CTA.token}).catch(function(){ return null; }); if(!j) return; if(j._s===401){ CTA = null; LS.del('sla-cta'); } else if(j.ok){ MIS = j; CTA.perfil = j.perfil; } pintarBarraCta(); if(!$('#v-eventos').hidden) pintarEventos(); }
+function pintarBarraCta(){ var el = $('#cta-barra'); if(!el) return;
+  el.innerHTML = CTA ? '<div class="cta-b"><span>👤 <b>'+esc((CTA.perfil&&CTA.perfil.nombre)||'Mi cuenta')+'</b></span><button class="btn sm" data-salir-cta>Cerrar sesión</button></div>'
+    : '<div class="cta-b"><span>¿Ya compraste o quieres comprar? Entra a tu cuenta.</span><button class="btn sm" data-ir="cuenta">Iniciar sesión / Crear cuenta</button></div>'; }
+function estadoEvento(e){
+  var a = MIS && MIS.accesos ? MIS.accesos[e.id] : null;
+  if(a && a.estado === 'acceso') return e.enLinea ? '<button class="btn pri" data-ver="'+e.id+'">▶ Ver en vivo ahora</button><p class="cu ok">✅ Tienes acceso · usuario <b>'+esc(a.usuario)+'</b></p>'
+    : '<div class="ok-acc">✅ <b>Ya tienes tu acceso</b><br><span>Usuario <b>'+esc(a.usuario)+'</b> · Contraseña <b>'+esc(a.clave)+'</b></span><br><small>Podrás entrar a ver aquí mismo el día del evento. Es para un solo dispositivo.</small></div>';
+  if(a && a.estado === 'bloqueado') return '<div class="mal-acc">⛔ Tu acceso fue eliminado'+(a.bloqueoMotivo==='otro-dispositivo'?' por abrirse en otro dispositivo':'')+'. Comunícate con administración.</div>';
+  if(a && a.estado === 'pendiente') return '<div class="pen-acc">⏳ <b>Tu compra está en revisión</b> (folio '+esc(a.folio)+')<br><small>En cuanto confirmemos tu pago, aquí te aparece tu acceso.</small>'+(a.conImg?'<br><small>✓ Comprobante recibido</small>':'<label class="subir" for="ev-img-'+e.id+'" style="margin:8px 0 0">📷 Subir mi comprobante</label><input type="file" accept="image/*" hidden id="ev-img-'+e.id+'" data-sol="'+esc(a.solicitud)+'">')+'</div>';
+  var rech = a && a.estado === 'rechazado' ? '<div class="mal-acc">❌ Tu pago no fue aprobado: '+esc(a.motivo||'revisa tus datos')+'. Puedes intentar de nuevo.</div>' : '';
+  if(!e.enVenta) return rech + '<p class="cu" style="text-align:center">La venta para este evento está cerrada.</p>';
+  return rech + '<button class="btn pri" data-comprar="'+e.id+'">🎟️ Comprar acceso'+(e.preventaVigente?' en preventa':'')+' · '+money(e.montoActual)+'</button>';
 }
 function pintarEventos(){
+  pintarBarraCta();
   var el = $('#ev-lista'); if(!el) return;
   if(!AN){ el.innerHTML = '<div class="ev-card cargando"><div class="giro"></div><span>Cargando eventos…</span></div>'; return; }
-  var ev = AN.evento;
-  if(!ev){ el.innerHTML = '<div class="ev-card"><h2>No hay eventos por ahora</h2><p class="cu">Pronto anunciaremos el siguiente derby en vivo.</p><div class="acc" style="margin-top:12px"><button class="btn" data-ir="login">Ya tengo mi acceso</button></div></div>'; }
-  else el.innerHTML = '<div class="ev-card">' + (AN.enLinea ? '<span class="chip live">● EN VIVO AHORA</span>' : '<span class="chip pre">Próximo evento</span>')
-    + '<h2>' + esc(ev.nombre) + '</h2>' + (ev.cuando ? '<p class="cu">📅 ' + esc(ev.cuando) + '</p>' : '')
-    + (ev.precio ? '<div class="pr"><small>Entrada</small>' + money(ev.precio) + '</div>' : '<div style="height:12px"></div>')
-    + '<div class="acc"><button class="btn pri" data-ir="login">Ya tengo mi acceso · Entrar</button>'
-    + (AN.activo ? '<button class="btn" data-ir="compra" style="border-color:var(--oro);color:var(--oro)">🎟️ Compra tu entrada</button>' : '<p class="cu" style="text-align:center">La venta de entradas está cerrada por ahora.</p>') + '</div></div>';
-  pintarMiSol();
+  var lista = AN.eventos || [];
+  if(!lista.length){ el.innerHTML = '<div class="ev-card"><h2>No hay eventos por ahora</h2><p class="cu">Pronto anunciaremos el siguiente derby en vivo.</p></div>'; return; }
+  el.innerHTML = lista.map(function(e){
+    var precio = e.preventaVigente && e.precioPreventa ? '<div class="precios"><div class="pv"><small>Preventa'+(e.preventaHasta?' hasta '+esc(fechaCorta(e.preventaHasta)):'')+'</small><b>'+money(e.precioPreventa)+'</b></div><div class="pn"><small>Precio normal</small><s>'+money(e.precio)+'</s></div></div>'
+      : (e.precio ? '<div class="pr"><small>Acceso</small>'+money(e.precio)+'</div>' : '');
+    return '<div class="ev-card">' + (e.enLinea ? '<span class="chip live">● EN VIVO AHORA</span>' : e.actual ? '<span class="chip pre">📡 Evento de hoy</span>' : e.preventaVigente ? '<span class="chip pre">🔥 Preventa</span>' : '<span class="chip pre">Próximo evento</span>')
+      + '<h2>'+esc(e.nombre)+'</h2>' + (e.cuando ? '<p class="cu">📅 '+esc(e.cuando)+'</p>' : '') + (e.lugar ? '<p class="cu">📍 '+esc(e.lugar)+'</p>' : '')
+      + precio + '<div class="acc">' + estadoEvento(e) + '</div></div>';
+  }).join('') + '<p class="nota"><a href="#" data-ir="login" style="color:var(--muted)">Tengo un código de acceso (comprado en el palenque)</a></p>';
+  el.querySelectorAll('input[data-sol]').forEach(function(f){ f.onchange = async function(){ var x = this.files[0]; if(!x) return; try{ var img = await achicar(x); await post('/api/vivo/solicitud', {id:this.getAttribute('data-sol'), cta:CTA.token, img:img}); cargarMis(); }catch(e){} }; });
 }
-var CF = {img:''};
+function fechaCorta(f){ try{ return new Date(f+'T12:00:00Z').toLocaleDateString('es-MX',{day:'numeric', month:'short', timeZone:'UTC'}); }catch(e){ return f; } }
+function comprar(id){ PEND = id; if(!CTA){ vista('cuenta'); return; } vista('compra'); pintarPago(id); }
+function pintarCuenta(modo){
+  var el = $('#cuenta-in');
+  var tabs = '<div class="tabs-c"><button class="'+(modo==='entrar'?'on':'')+'" type="button" id="t-entrar">Iniciar sesión</button><button class="'+(modo==='registro'?'on':'')+'" type="button" id="t-reg">Crear cuenta</button></div>';
+  if(modo === 'entrar') el.innerHTML = tabs + '<form id="f-cta"><label class="f"><span>WhatsApp o correo</span><input id="ce-u" autocomplete="username" required></label><label class="f"><span>Contraseña</span><input id="ce-p" type="password" autocomplete="current-password" required></label><p class="err" id="ce-err"></p><button class="btn pri" type="submit">Entrar</button></form>';
+  else el.innerHTML = tabs + '<p class="sub" style="text-align:left;margin:0 0 12px">Crea tu cuenta una sola vez. Con ella compras y ves tus accesos.</p><form id="f-cta"><label class="f"><span>Nombre completo</span><input id="cr-n" autocomplete="name" required></label>'
+    + '<div class="dos"><label class="f"><span>Edad</span><input id="cr-e" type="number" inputmode="numeric" required></label><label class="f"><span>WhatsApp</span><input id="cr-t" type="tel" inputmode="tel" placeholder="10 dígitos" required></label></div>'
+    + '<div class="dos"><label class="f"><span>Ciudad</span><input id="cr-c" required></label><label class="f"><span>Estado</span><input id="cr-s"></label></div>'
+    + '<label class="f"><span>País</span><select id="cr-p"><option>México</option><option>Estados Unidos</option><option>Guatemala</option><option>Otro</option></select></label>'
+    + '<label class="f"><span>Correo (opcional)</span><input id="cr-m" type="email" autocomplete="email"></label>'
+    + '<label class="f"><span>¿Cómo te enteraste? (opcional)</span><select id="cr-x"><option></option><option>Facebook</option><option>WhatsApp</option><option>Un amigo</option><option>En el palenque</option><option>Otro</option></select></label>'
+    + '<label class="f"><span>Crea una contraseña (mínimo 6)</span><input id="cr-k" type="password" autocomplete="new-password" required></label>'
+    + '<label class="chk"><input type="checkbox" id="cr-ok" required> <span>Soy mayor de edad. Acepto que cada acceso es para <b>un solo dispositivo</b>; si lo abro en otro, se <b>elimina</b> y no hay reembolso.</span></label>'
+    + '<p class="err" id="ce-err"></p><button class="btn pri" type="submit">Crear mi cuenta</button></form>';
+  $('#t-entrar').onclick = function(){ pintarCuenta('entrar'); }; $('#t-reg').onclick = function(){ pintarCuenta('registro'); };
+  $('#f-cta').onsubmit = async function(e){ e.preventDefault(); var btn = this.querySelector('button[type=submit]'); btn.disabled = true; $('#ce-err').textContent = '';
+    try{
+      var j = modo === 'entrar' ? await post('/api/cuenta/entrar', {usuario:$('#ce-u').value.trim(), clave:$('#ce-p').value})
+        : (+$('#cr-e').value < 18 ? {ok:false, mensaje:'Debes ser mayor de edad.'} : await post('/api/cuenta/registro', {nombre:$('#cr-n').value.trim(), edad:$('#cr-e').value, tel:$('#cr-t').value.trim(), ciudad:$('#cr-c').value.trim(), estado:$('#cr-s').value.trim(), pais:$('#cr-p').value, correo:$('#cr-m').value.trim(), enterado:$('#cr-x').value, clave:$('#cr-k').value}));
+      if(!j.ok){ $('#ce-err').textContent = j.mensaje || 'No se pudo.'; return; }
+      CTA = {token:j.token, perfil:j.perfil}; LS.set('sla-cta', JSON.stringify(CTA)); await cargarMis();
+      if(PEND){ var id = PEND; vista('compra'); pintarPago(id); } else vista('eventos');
+    }catch(err){ $('#ce-err').textContent = 'Sin conexión. Intenta de nuevo.'; } finally{ btn.disabled = false; } };
+}
+var IMG = '';
 function filaP(et, val){ return val ? '<div class="pf"><span>'+esc(et)+'</span><b>'+esc(val)+'</b><button class="btn sm" type="button" data-copiar="'+esc(String(val).replace(/\s/g,''))+'">Copiar</button></div>' : ''; }
-function pintarCompra(paso){
-  var el = $('#compra-in'); if(!AN || !AN.evento || !AN.activo){ el.innerHTML = '<h1>Compra tu entrada</h1><p class="sub">La venta no está abierta por ahora.</p>'; return; }
-  var ev = AN.evento, v = AN.venta || {};
-  var barra = '<div class="pasos-c"><i class="on"></i><i class="'+(paso>1?'on':'')+'"></i><i class="'+(paso>2?'on':'')+'"></i></div>';
-  if(paso === 1){
-    el.innerHTML = barra + '<h1 style="text-align:left">Tus datos</h1><p class="sub" style="text-align:left">' + esc(ev.nombre) + (ev.cuando?' · '+esc(ev.cuando):'') + (ev.precio?' · <b style="color:var(--oro)">'+money(ev.precio)+'</b>':'') + '</p>'
-      + '<form id="f-datos"><label class="f"><span>Nombre completo</span><input id="c-nom" required minlength="3" autocomplete="name" value="'+esc(CF.nombre||'')+'"></label>'
-      + '<div class="dos"><label class="f"><span>Edad</span><input id="c-edad" type="number" inputmode="numeric" required value="'+esc(CF.edad||'')+'"></label><label class="f"><span>WhatsApp</span><input id="c-tel" type="tel" inputmode="tel" required placeholder="10 dígitos" value="'+esc(CF.tel||'')+'"></label></div>'
-      + '<div class="dos"><label class="f"><span>Ciudad</span><input id="c-ciu" required value="'+esc(CF.ciudad||'')+'"></label><label class="f"><span>Estado</span><input id="c-edo" value="'+esc(CF.estado||'')+'"></label></div>'
-      + '<label class="f"><span>País</span><select id="c-pais">'+['México','Estados Unidos','Guatemala','Otro'].map(function(x){ return '<option'+(CF.pais===x?' selected':'')+'>'+x+'</option>'; }).join('')+'</select></label>'
-      + '<label class="f"><span>Correo (opcional)</span><input id="c-mail" type="email" autocomplete="email" value="'+esc(CF.correo||'')+'"></label>'
-      + '<label class="f"><span>¿Cómo te enteraste? (opcional)</span><select id="c-ent">'+['','Facebook','WhatsApp','Un amigo','En el palenque','Otro'].map(function(x){ return '<option'+(CF.enterado===x?' selected':'')+'>'+x+'</option>'; }).join('')+'</select></label>'
-      + '<label class="chk"><input type="checkbox" id="c-18" required '+(CF.ok?'checked':'')+'> <span>Soy mayor de edad y acepto que mi acceso es para <b>un solo dispositivo</b>; si lo abro en otro, se <b>elimina</b> y no hay reembolso.</span></label>'
-      + '<p class="err" id="c-err"></p><button class="btn pri" type="submit">Continuar al pago</button></form>';
-    $('#f-datos').onsubmit = function(e){ e.preventDefault();
-      CF.nombre = $('#c-nom').value.trim(); CF.edad = $('#c-edad').value; CF.tel = $('#c-tel').value.trim(); CF.ciudad = $('#c-ciu').value.trim(); CF.estado = $('#c-edo').value.trim(); CF.pais = $('#c-pais').value; CF.correo = $('#c-mail').value.trim(); CF.enterado = $('#c-ent').value; CF.ok = $('#c-18').checked;
-      if(+CF.edad < 18){ $('#c-err').textContent = 'Debes ser mayor de edad para comprar.'; return; }
-      if(CF.tel.replace(/\D/g,'').length < 10){ $('#c-err').textContent = 'Escribe tu WhatsApp a 10 dígitos.'; return; }
-      pintarCompra(2); };
-    return;
-  }
-  if(paso === 2){
-    var metodos = []; if(v.cuenta||v.clabe||v.tarjeta||v.banco) metodos.push('Transferencia / Depósito'); if(v.zelle) metodos.push('Zelle'); if(v.oxxo) metodos.push(v.oxxo.length < 30 ? v.oxxo : 'Otra forma'); if(!metodos.length) metodos.push('Transferencia');
-    el.innerHTML = barra + '<h1 style="text-align:left">Haz tu pago</h1><p class="sub" style="text-align:left">Paga <b style="color:var(--oro)">'+money(ev.precio)+'</b> con cualquiera de estas opciones:</p>'
-      + '<div class="aviso" style="display:block;margin:0 0 12px">' + ((v.banco||v.titular)?'<div style="margin-bottom:6px"><b>'+esc([v.banco,v.titular].filter(Boolean).join(' · '))+'</b></div>':'') + filaP('Cuenta', v.cuenta) + filaP('CLABE', v.clabe) + filaP('Tarjeta', v.tarjeta) + filaP('Zelle', v.zelle) + (v.oxxo?'<div class="pf"><span>Otra</span><b>'+esc(v.oxxo)+'</b></div>':'') + (v.nota?'<p style="margin:8px 0 0;color:var(--muted)">'+esc(v.nota)+'</p>':'') + '</div>'
-      + '<label class="f"><span>¿Cómo pagaste?</span><select id="c-met">'+metodos.map(function(x){ return '<option'+(CF.metodo===x?' selected':'')+'>'+esc(x)+'</option>'; }).join('')+'</select></label>'
-      + '<label class="f"><span>Referencia o folio del pago (opcional)</span><input id="c-ref" value="'+esc(CF.ref||'')+'"></label>'
-      + '<label class="subir" for="c-img" id="c-prev">'+(CF.img?'<img src="'+CF.img+'" alt="Comprobante">':'📷 <span><b>Sube la foto de tu comprobante</b><br><small>o la mandas por WhatsApp después</small></span>')+'</label><input type="file" id="c-img" accept="image/*" hidden>'
-      + '<p class="err" id="c-err"></p><button class="btn pri" id="c-enviar" type="button">Enviar solicitud</button>'
-      + '<button class="btn" type="button" id="c-atras" style="width:100%;margin-top:10px">← Corregir mis datos</button>';
-    $('#c-img').onchange = async function(){ var f = this.files[0]; if(!f) return; try{ CF.img = await achicar(f); $('#c-prev').innerHTML = '<img src="'+CF.img+'" alt="Comprobante">'; }catch(e){ $('#c-err').textContent = 'No se pudo leer la foto.'; } };
-    $('#c-atras').onclick = function(){ pintarCompra(1); };
-    $('#c-enviar').onclick = async function(){ var b = this; CF.metodo = $('#c-met').value; CF.ref = $('#c-ref').value.trim(); b.disabled = true; b.textContent = 'Enviando…'; $('#c-err').textContent = '';
-      try{ var r = await fetch('/api/vivo/solicitar', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({nombre:CF.nombre, edad:CF.edad, tel:CF.tel, ciudad:CF.ciudad, estado:CF.estado, pais:CF.pais, correo:CF.correo, enterado:CF.enterado, metodo:CF.metodo, ref:CF.ref, img:CF.img})});
-        var j = await r.json(); if(!j.ok){ $('#c-err').textContent = j.mensaje || 'No se pudo enviar.'; return; }
-        SOL = {id:j.id, token:j.token, folio:j.folio, nombre:CF.nombre}; LS.set('sla-sol', JSON.stringify(SOL)); pintarCompra(3); revisarSol();
-      }catch(e){ $('#c-err').textContent = 'Sin conexión. Intenta de nuevo.'; } finally{ b.disabled = false; b.textContent = 'Enviar solicitud'; } };
-    return;
-  }
-  el.innerHTML = barra + '<h1>¡Solicitud enviada!</h1><p class="sub">Folio <b style="color:var(--oro)">'+esc(SOL&&SOL.folio)+'</b>. Estamos revisando tu pago. <b>Deja esta página abierta o vuelve más tarde</b>: aquí mismo te aparecen tu usuario y contraseña.</p><div id="sol-det"></div><button class="btn" data-ir="eventos" style="width:100%;margin-top:12px">Ver mis eventos</button>';
-  pintarMiSol();
+function pintarPago(id){
+  var e = (AN && AN.eventos || []).find(function(x){ return x.id === id; }), v = (AN && AN.venta) || {}, el = $('#compra-in'); IMG = '';
+  if(!e){ el.innerHTML = '<h1>Compra tu acceso</h1><p class="sub">Este evento ya no está a la venta.</p>'; return; }
+  var metodos = []; if(v.cuenta||v.clabe||v.tarjeta||v.banco) metodos.push('Transferencia / Depósito'); if(v.zelle) metodos.push('Zelle'); if(v.oxxo) metodos.push(v.oxxo.length < 30 ? v.oxxo : 'Otra forma'); if(!metodos.length) metodos.push('Transferencia');
+  el.innerHTML = '<h1 style="text-align:left">Compra tu acceso</h1><p class="sub" style="text-align:left"><b>'+esc(e.nombre)+'</b>'+(e.cuando?' · '+esc(e.cuando):'')+'<br>'+(e.preventaVigente&&e.precioPreventa?'Preventa <b style="color:var(--oro)">'+money(e.precioPreventa)+'</b> <s style="color:var(--muted)">'+money(e.precio)+'</s>':'Acceso <b style="color:var(--oro)">'+money(e.montoActual)+'</b>')+'</p>'
+    + '<p class="sub" style="text-align:left;margin:0 0 8px">Paga con cualquiera de estas opciones:</p>'
+    + '<div class="aviso" style="display:block;margin:0 0 12px">' + ((v.banco||v.titular)?'<div style="margin-bottom:6px"><b>'+esc([v.banco,v.titular].filter(Boolean).join(' · '))+'</b></div>':'') + filaP('Cuenta', v.cuenta) + filaP('CLABE', v.clabe) + filaP('Tarjeta', v.tarjeta) + filaP('Zelle', v.zelle) + (v.oxxo?'<div class="pf"><span>Otra</span><b>'+esc(v.oxxo)+'</b></div>':'') + (v.nota?'<p style="margin:8px 0 0;color:var(--muted)">'+esc(v.nota)+'</p>':'') + '</div>'
+    + '<label class="f"><span>¿Cómo pagaste?</span><select id="c-met">'+metodos.map(function(x){ return '<option>'+esc(x)+'</option>'; }).join('')+'</select></label>'
+    + '<label class="f"><span>Referencia o folio del pago (opcional)</span><input id="c-ref"></label>'
+    + '<label class="subir" for="c-img" id="c-prev">📷 <span><b>Sube la foto de tu comprobante</b><br><small>o súbela después desde tus eventos</small></span></label><input type="file" id="c-img" accept="image/*" hidden>'
+    + '<p class="err" id="c-err"></p><button class="btn pri" id="c-enviar" type="button">Enviar mi compra</button>';
+  $('#c-img').onchange = async function(){ var f = this.files[0]; if(!f) return; try{ IMG = await achicar(f); $('#c-prev').innerHTML = '<img src="'+IMG+'" alt="Comprobante">'; }catch(err){ $('#c-err').textContent = 'No se pudo leer la foto.'; } };
+  $('#c-enviar').onclick = async function(){ var b = this; b.disabled = true; b.textContent = 'Enviando…'; $('#c-err').textContent = '';
+    try{ var j = await post('/api/vivo/solicitar', {token:CTA.token, evento:id, metodo:$('#c-met').value, ref:$('#c-ref').value.trim(), img:IMG});
+      if(!j.ok){ $('#c-err').textContent = j.mensaje || 'No se pudo enviar.'; return; }
+      PEND = null; await cargarMis(); vista('eventos'); window.scrollTo(0,0);
+    }catch(err){ $('#c-err').textContent = 'Sin conexión. Intenta de nuevo.'; } finally{ b.disabled = false; b.textContent = 'Enviar mi compra'; } };
 }
 function achicar(file){ return new Promise(function(ok,no){ var fr = new FileReader(); fr.onerror = no; fr.onload = function(){ var im = new Image(); im.onerror = no; im.onload = function(){ var k = Math.min(1, 1200/Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width*k); c.height = Math.round(im.height*k); var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(im,0,0,c.width,c.height); ok(c.toDataURL('image/jpeg', .8)); }; im.src = fr.result; }; fr.readAsDataURL(file); }); }
-var SOLD = null, solT = null;
-async function revisarSol(img){
-  clearTimeout(solT); if(!SOL) return;
-  try{ var r = await fetch('/api/vivo/solicitud', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id:SOL.id, token:SOL.token, img:img||undefined})}); var j = await r.json();
-    if(r.status === 404){ SOL = null; LS.del('sla-sol'); SOLD = null; } else if(j.ok) SOLD = j; }catch(e){}
-  pintarMiSol();
-  if(SOLD && SOLD.estado === 'pendiente') solT = setTimeout(revisarSol, 20000);
-}
-function pintarMiSol(){
-  var html = '';
-  if(SOL && SOLD){
-    var wa = AN && AN.venta && AN.venta.whatsapp ? String(AN.venta.whatsapp).replace(/\D/g,'') : '9181255735'; if(wa.length === 10) wa = '52' + wa;
-    if(SOLD.estado === 'aprobado' && SOLD.usuario) html = '<div class="estado-sol aprobado"><b style="font-size:1.15rem">✅ ¡Tu acceso está listo!</b>' + (SOLD.evento?'<div class="cu" style="color:var(--muted)">'+esc(SOLD.evento.nombre)+'</div>':'')
-      + '<div class="cred"><div><small>Usuario</small><b>'+esc(SOLD.usuario)+'</b></div><div><small>Contraseña</small><b>'+esc(SOLD.clave)+'</b></div></div>'
-      + '<p style="margin:0 0 10px;font-size:.88rem;color:var(--muted)">⚠️ Es para <b>un solo dispositivo</b>. Si lo abres en otro, se elimina y no hay reembolso. Guárdalos (toma captura).</p><button class="btn pri" id="sol-entrar" type="button">Entrar a ver en este dispositivo</button></div>';
-    else if(SOLD.estado === 'rechazado') html = '<div class="estado-sol rechazado"><b>❌ Tu solicitud '+esc(SOLD.folio)+' no fue aprobada</b><p style="margin:6px 0">'+esc(SOLD.motivo || 'Revisa tu pago.')+'</p><label class="subir" for="sol-img">📷 Subir otro comprobante</label><input type="file" id="sol-img" accept="image/*" hidden><a class="btn" style="width:100%" target="_blank" rel="noopener" href="https://wa.me/'+wa+'?text='+encodeURIComponent('Hola, mi solicitud '+SOLD.folio+' fue rechazada, ¿me ayudas?')+'">Escribir por WhatsApp</a></div>';
-    else html = '<div class="estado-sol pendiente"><b>⏳ Solicitud '+esc(SOLD.folio)+' en revisión</b><p style="margin:6px 0;color:var(--muted)">En cuanto confirmemos tu pago, aquí te aparecen tu usuario y contraseña.</p>'
-      + (SOLD.conImg ? '<p style="margin:0 0 8px">✓ Comprobante recibido</p>' : '<label class="subir" for="sol-img">📷 Subir mi comprobante</label><input type="file" id="sol-img" accept="image/*" hidden>')
-      + '<a class="btn" style="width:100%" target="_blank" rel="noopener" href="https://wa.me/'+wa+'?text='+encodeURIComponent('Hola, envío mi comprobante de pago. Folio '+SOLD.folio+(SOL.nombre?' · '+SOL.nombre:''))+'">O mándalo por WhatsApp</a></div>';
-  }
-  var enCompra = !$('#v-compra').hidden && $('#sol-det'); $('#mi-sol').innerHTML = enCompra ? '' : html; if($('#sol-det')) $('#sol-det').innerHTML = enCompra ? html : '';
-  var b = $('#sol-entrar'); if(b) b.onclick = function(){ vista('login'); $('#l-u').value = SOLD.usuario; $('#l-p').value = SOLD.clave; $('#f-login').requestSubmit(); };
-  var f = $('#sol-img'); if(f) f.onchange = async function(){ var x = this.files[0]; if(!x) return; try{ var img = await achicar(x); await revisarSol(img); }catch(e){} };
-}
+setInterval(function(){ if(CTA && !$('#v-eventos').hidden) cargarMis(); }, 25000);
+
 document.addEventListener('click', async function(e){
   var b = e.target.closest('[data-copiar]'); if(!b) return;
   try{ await navigator.clipboard.writeText(b.dataset.copiar); b.textContent = '¡Copiado!'; }catch(_){ b.textContent = b.dataset.copiar; }
@@ -453,8 +464,8 @@ $('#b-inst').onclick = function(){
 if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function(){});
 
 /* ---------- inicio ---------- */
-if(S.token) iniciar(); else { verLogin(''); if(location.hash === '#comprar') vista('compra'); else if(location.hash === '#entrar') vista('login'); }
-anuncio().then(function(){ if(!$('#v-compra').hidden) pintarCompra(1); }); setInterval(anuncio, 60000); if(SOL) revisarSol();
+if(S.token) iniciar(); else { verLogin(''); if(location.hash === '#entrar') vista('login'); else if(location.hash === '#cuenta') vista('cuenta'); }
+anuncio().then(function(){ if(location.hash === '#comprar' && !S.token){ var e = (AN.eventos||[]).find(function(x){ return x.enVenta; }); if(e) comprar(e.id); } }); setInterval(anuncio, 60000); cargarMis();
 })();
 </script>
 </body>

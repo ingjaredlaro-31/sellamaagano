@@ -322,10 +322,12 @@ function geoDe(req, context) {
   const g = context?.geo || {};
   return {
     ip: context?.ip || req.headers.get("x-nf-client-connection-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || "",
-    ciudad: g.city || "", region: g.subdivision?.name || "", pais: g.country?.code || ""
+    ciudad: g.city || "", region: g.subdivision?.name || "", pais: g.country?.code || "",
+    lat: typeof g.latitude === "number" ? Math.round(g.latitude * 100) / 100 : null,
+    lon: typeof g.longitude === "number" ? Math.round(g.longitude * 100) / 100 : null
   };
 }
-const publico = b => ({ u: b.u, p: b.p, evento: b.evento, nombre: b.nombre || "", creado: b.creado, disp: b.disp ? b.disp.slice(0, 6) : "", dispInfo: b.dispInfo || "", ip: b.ip || "", ciudad: b.ciudad || "", region: b.region || "", pais: b.pais || "", primera: b.primera || 0, ultima: b.ultima || 0, bloqueado: !!b.bloqueado, intentos: b.intentos || [], cliente: b.cliente || "", tel: b.tel || "", monto: b.monto ?? null, pagado: b.pagado !== false, metodo: b.metodo || "", ref: b.ref || "", pagadoEn: b.pagadoEn || 0 });
+const publico = b => ({ u: b.u, p: b.p, evento: b.evento, nombre: b.nombre || "", creado: b.creado, disp: b.disp ? b.disp.slice(0, 6) : "", dispInfo: b.dispInfo || "", ip: b.ip || "", ciudad: b.ciudad || "", region: b.region || "", pais: b.pais || "", lat: b.lat ?? null, lon: b.lon ?? null, primera: b.primera || 0, ultima: b.ultima || 0, bloqueado: !!b.bloqueado, intentos: b.intentos || [], cliente: b.cliente || "", tel: b.tel || "", monto: b.monto ?? null, pagado: b.pagado !== false, metodo: b.metodo || "", ref: b.ref || "", pagadoEn: b.pagadoEn || 0 });
 
 /* ============================== EN VIVO: Vultr ============================== */
 const VULTR = () => env("VULTR_API_BASE") || "https://api.vultr.com/v2";

@@ -205,7 +205,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .brand small{font-family:var(--f-display);font-weight:700;font-size:.72rem;letter-spacing:.32em;text-transform:uppercase;color:var(--gold-2);opacity:.95}
 .brand b{display:block;font-family:var(--f-display);font-size:1.9rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;line-height:.95;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 8px rgba(0,0,0,.35)}
 .brand span{font-size:.84rem;opacity:.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sync{font-size:.74rem;padding:5px 11px;border-radius:99px;background:rgba(0,0,0,.28);white-space:nowrap;font-weight:600;border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(6px)}
+.sync{cursor:pointer;color:inherit;font-family:inherit;font-size:.74rem;padding:5px 11px;border-radius:99px;background:rgba(0,0,0,.28);white-space:nowrap;font-weight:600;border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(6px)}
 .sync.off{background:#fff;color:#7a1d16;border-color:#fff}
 .sync::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#7CF0A6;margin-right:7px;vertical-align:1px;box-shadow:0 0 0 3px rgba(124,240,166,.22)}
 .sync.off::before{background:#e8a33a;box-shadow:0 0 0 3px rgba(232,163,58,.25)}
@@ -658,7 +658,7 @@ html[data-letra="chica"]{font-size:14px} html[data-letra="grande"]{font-size:18.
   <div class="top-in">
     <div class="logo" id="logo"></div>
     <div class="brand"><small>Cotejador de palenques</small><b id="brand-name">SE LLAMA A GANO</b><span id="brand-sub"></span></div>
-    <div class="quien"><span class="sync" id="sync">Conectando…</span><span id="quien"></span></div>
+    <div class="quien"><button class="sync" id="sync" data-act="sync-info" title="Ver el estado de la nube">Conectando…</button><span id="quien"></span></div>
   </div>
   <nav class="tabs" id="tabs" aria-label="Secciones"></nav>
 </header><main id="app"><div class="loading">Cargando…</div></main><div id="modal-root"></div><script class="lib-inline">/** @license
@@ -13592,6 +13592,9 @@ function setSync(t){ if(t!=null) S.sync=t; const el=$('#sync'); if(!el) return;
   else if(EN_NUBE && S.sync==='conectando') txt = 'Conectando con la nube…';
   else if(EN_RED) { if(S.sync==='offline'){ txt = 'Sin conexión con el servidor'; cls='off'; } else txt = pend.size||writing.size ? 'Guardando…' : 'Wi-Fi del palenque'; }
   else if(!S.db) txt = PUEDE_NUBE && S.sync==='conectando' ? 'Conectando…' : 'Guardado en este dispositivo';
+  else if(S.sync==='rechazado' && pend.size){ txt = `⚠ ${pend.size} cambio${pend.size>1?'s':''} sin subir · toca aquí`; cls='off'; }
+  else if(S.apiVieja){ txt = '⚠ Falta actualizar la nube · toca aquí'; cls='off'; }
+  else if(S.sync==='servidor' && navigator.onLine){ txt = `La nube no respondió · reintentando (${pend.size})`; cls='off'; }
   else if(!navigator.onLine || S.sync==='offline'){ txt = pend.size ? `Sin señal · ${pend.size} cambio${pend.size>1?'s':''} por subir` : 'Sin señal · guardado aquí'; cls='off'; }
   else if(pend.size || writing.size) txt = 'Guardando…';
   else if(S.sync==='error'){ txt = 'Revisa: un cambio no se subió'; cls='off'; }
@@ -13617,18 +13620,19 @@ async function flush(path){
     else await conLimite(S.db.doc(path).set(data), 15000);
     if(pend.get(path)===data) pend.delete(path);  // si hubo otro cambio mientras subía, se queda en la cola
     intentos[path] = 0;
-    if(S.sync==='offline') S.sync='ok';
+    if(['offline','servidor','rechazado'].includes(S.sync) && ![...pend.keys()].some(k=>k!==path)) S.sync='ok';
     guardarCopia();
     if(pend.has(path)){ clearTimeout(timers[path]); timers[path]=setTimeout(()=>flush(path),200); }
   }catch(e){
     const code = e && e.code;
-    if(code==='permiso'){ S.sync='permiso'; if(esAdmin()) toast('La nube no aceptó tu contraseña. Sal y vuelve a entrar como administrador.'); } // se queda en la cola hasta que entre el administrador
+    if(code==='rechazado'){ S.sync='rechazado'; if(esAdmin() && !S.avisoRech){ S.avisoRech = true; toast('La nube no aceptó un cambio. Toca el aviso de arriba para ver qué pasa.'); } }
+    else if(code==='permiso'){ S.sync='permiso'; if(esAdmin()) toast('La nube no aceptó tu contraseña. Sal y vuelve a entrar como administrador.'); } // se queda en la cola hasta que entre el administrador
     else if(code==='invalid_argument' || code==='quota_exceeded' || code==='transform_error'){
       // no se puede subir; se queda guardado en el dispositivo
       pend.delete(path); guardarCopia(); S.sync='error';
       toast(code==='quota_exceeded' ? 'La nube está llena. Borra derbis viejos; este cambio quedó guardado en el dispositivo.' : 'Este derby es demasiado grande para la nube; quedó guardado en el dispositivo.');
     } else {
-      S.sync='offline';
+      S.sync = code==='servidor' ? 'servidor' : 'offline';
       const n = intentos[path] = (intentos[path]||0) + 1;
       clearTimeout(timers[path]);
       timers[path] = setTimeout(()=>flush(path), Math.min(30000, 1500 * 2**Math.min(n,5)) + Math.random()*1000);
@@ -15523,6 +15527,7 @@ function vRedes(d){
 const EN_RED = !!window.__RED__;
 const EN_NUBE = !!window.__NUBE__;
 const EN_API = EN_RED || EN_NUBE;
+const API_MIN = 7;
 function nubeDB(){
   const docs = {}; const subs = []; let listo = false, rev = 0, timer = null, sinFuncion = false, nivel = '';
   const emitir = () => subs.forEach(f=>f());
@@ -15534,7 +15539,8 @@ function nubeDB(){
       if(r.status===404){ sinFuncion = true; S.sync = 'sinnube'; S.db = null; S.ajListos = true; setSync(); render(); return; }
       if(!r.ok) throw 0;
       const j = await r.json();
-      if(S.sync==='offline' || S.sync==='conectando'){ S.sync = 'ok'; setSync(); subirTodo(); }
+      if(S.sync==='offline' || S.sync==='conectando' || S.sync==='servidor'){ S.sync = 'ok'; setSync(); subirTodo(); }
+      if(!S.apiRevisada){ S.apiRevisada = true; fetch('/api/info',{cache:'no-store'}).then(x=>x.json()).then(i=>{ S.apiVersion = i.version||0; S.apiVieja = (i.version||0) < API_MIN; setSync(); render(); }).catch(()=>{}); }
       let cambio = !listo;
       if(j.completo || !listo){ Object.keys(docs).forEach(k=>delete docs[k]); Object.assign(docs, j.docs||{}); cambio = true; }
       else { for(const [k,v] of Object.entries(j.docs||{})){ docs[k] = v; cambio = true; } for(const k of (j.borrados||[])){ if(k in docs){ delete docs[k]; cambio = true; } } }
@@ -15551,10 +15557,13 @@ function nubeDB(){
   async function enviar(method, path, body){
     if(sinFuncion) throw {code:'unavailable'};
     let r; try{ r = await fetch('/api/doc?path='+encodeURIComponent(path), {method, headers:{'Content-Type':'application/json', ...auth()}, body: body ? JSON.stringify(body) : undefined}); }
-    catch{ throw {code:'unavailable'}; }
+    catch{ S.ultimoError = {path, status:0, msg:'Sin conexión a internet', f:Date.now()}; throw {code:'unavailable'}; }
     if(r.status===403) throw {code:'permiso', message:'Sin permiso'};
     if(r.status===413) throw {code:'invalid_argument'};
-    if(!r.ok) throw {code:'unavailable'};
+    if(!r.ok){ let m = ''; try{ const j = await r.json(); m = j.error || j.detalle || ''; }catch{}
+      S.ultimoError = {path, status:r.status, msg:m, f:Date.now()};
+      if([400,404,405].includes(r.status)) throw {code:'rechazado', status:r.status, message:m};
+      throw {code:'servidor', status:r.status, message:m}; }
     setTimeout(sondear, 300);
   }
   return {
@@ -16557,6 +16566,20 @@ document.addEventListener('click', async e=>{
     case 'vv-reporte': if(S.vv && S.vv.datos) hacerPDF(()=>pdfVentas(S.vv.datos)); break;
     case 'vv-csv': { const x = S.vv.datos, v = ventasDe(x); const rows = [['Boleto','Contraseña','Cliente','Teléfono','Forma de pago','Referencia','Monto','Estado','Fecha de pago','Dispositivo','Ciudad']]; v.del.forEach(b=>rows.push([b.u,b.p,b.nombre||'',b.tel||'',b.metodo||'',b.ref||'',b.monto||0,b.pagado===false?'Pendiente':'Pagado',b.pagadoEn?new Date(b.pagadoEn).toLocaleString('es-MX'):'',b.dispInfo||'',b.ciudad||''])); descargar('ventas-ppv-' + slug(x.evento ? x.evento.nombre : 'evento') + '.csv', '\ufeff' + rows.map(r=>r.map(csvC).join(',')).join('\n')); break; }
     case 'instalar': instalarApp(); break;
+    case 'sync-info': {
+      const lista = [...pend.keys()]; const e2 = S.ultimoError;
+      const nom = k => k==='ajustes/general' ? 'Ajustes' : k==='ajustes/fondos' ? 'Fotos de fondo' : k==='ajustes/patrocinios' ? 'Patrocinadores' : k==='privado/agenda' ? 'Agenda' : k.startsWith('derbis/') ? 'Derby: ' + ((S.derbis[k.slice(7)]||{}).nombre || k.slice(7)) : k;
+      const causa = !navigator.onLine ? 'Este equipo no tiene internet. Los cambios están guardados aquí y se suben solos cuando regrese la señal.'
+        : S.apiVieja ? 'La nube tiene una versión vieja del archivo <b>api.mjs</b>. Súbelo otra vez a GitHub en <b>netlify/functions</b> (el último que te mandé) y espera a que Netlify diga <b>Published</b>.'
+        : e2 && [400,404,405].includes(e2.status) ? `La nube rechazó el cambio (${e2.status}${e2.msg?': '+esc(e2.msg):''}). Casi siempre es porque el <b>api.mjs</b> en GitHub es viejo: súbelo otra vez.`
+        : e2 && e2.status >= 500 ? `La nube respondió con error ${e2.status}${e2.msg?' ('+esc(e2.msg)+')':''}. Puede ser que Netlify esté pausado por créditos o tuvo una falla; se reintenta solo.`
+        : e2 && e2.status===0 ? 'No se pudo conectar con la nube. Revisa la señal; se reintenta solo.' : 'Todo está subido.';
+      modal(`<h3>Estado de la nube</h3><p style="margin:0">${causa}</p>
+        ${lista.length?`<p class="small muted" style="margin:6px 0 0">Pendiente de subir:</p><ul class="small" style="margin:4px 0">${lista.map(k=>`<li>${esc(nom(k))}</li>`).join('')}</ul>`:''}
+        <p class="small muted" style="margin:4px 0 0">Versión de la nube: ${S.apiVersion!=null?esc(S.apiVersion):'—'} · se necesita ${API_MIN} o más${e2?` · último error: ${esc(new Date(e2.f).toLocaleTimeString('es-MX'))}`:''}</p>
+        <p class="small" style="margin:6px 0 0">Tus cambios <b>no se pierden</b>: están guardados en este equipo.</p>
+        <div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cerrar</button>${lista.length?'<button class="btn pri" data-act="sync-reintentar">Reintentar ahora</button>':''}</div>`); break; }
+    case 'sync-reintentar': cerrarModal(); S.avisoRech = false; S.apiRevisada = false; S.sync = 'ok'; subirTodo(); toast('Reintentando…'); break;
     case 'vv-recargar': S.vv = null; render(); break;
     case 'vv-copiar': { const txt = t.dataset.txt||''; try{ await navigator.clipboard.writeText(txt); toast('Copiado'); }catch{ const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); toast('Copiado'); }catch{ toast('No se pudo copiar'); } ta.remove(); } break; }
     case 'vv-encender': t.disabled = true; t.textContent = 'Encendiendo…'; await vvAccion('encender', {}, 'Encendiendo. Tarda de 3 a 6 minutos.'); break;

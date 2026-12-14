@@ -627,7 +627,7 @@ export default async (req, context) => {
   try {
     if (ruta === "todo" && req.method === "GET") return await apiTodo(req, url);
     if (ruta === "doc") return await apiDoc(req, url);
-    if (ruta === "info") return J({ modo: "nube", app: "SE LLAMA A GANO", vivo: true });
+    if (ruta === "info") return J({ modo: "nube", app: "SE LLAMA A GANO", vivo: true, version: 7 });
     if (ruta === "respaldos") return await apiRespaldos(req);
     if (ruta.startsWith("respaldo/")) return await apiRespaldo(req, decodeURIComponent(ruta.slice(9)));
     if (ruta === "vivo/jwks") {

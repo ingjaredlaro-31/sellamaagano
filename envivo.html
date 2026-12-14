@@ -121,7 +121,7 @@ footer{text-align:center;color:var(--muted);font-size:.78rem;padding:16px 16px c
       <p class="err" id="l-err" role="alert"></p>
       <button class="btn pri" type="submit" id="l-btn">Entrar a ver</button>
     </form>
-    <div class="aviso"><span aria-hidden="true">⚠️</span><span>Tu boleto sirve para <b>un solo dispositivo</b>. Si lo abres en otro celular o lo compartes, se bloquea.</span></div>
+    <div class="aviso"><span aria-hidden="true">⚠️</span><span>Tu acceso es para <b>un solo dispositivo</b>. Si lo abres en otro celular o computadora, tu usuario queda <b>eliminado</b> y <b>no hay reembolso</b>. Para cualquier cambio avisa a administración.</span></div>
     <p class="nota" style="margin-top:12px"><a href="./" style="color:var(--muted)">← Regresar al inicio</a></p>
     <p class="nota">¿No tienes boleto? Pídelo por WhatsApp al <a href="https://wa.me/529181255735?text=Hola%2C%20quiero%20un%20boleto%20para%20ver%20el%20evento%20en%20vivo" target="_blank" rel="noopener">918-125-5735</a></p>
   </section>
@@ -325,7 +325,7 @@ async function anuncio(){
       + '<p class="ev"><b>' + esc(ev.nombre) + '</b>' + (ev.cuando ? ' · ' + esc(ev.cuando) : '') + '</p>'
       + (ev.precio ? '<div class="precio"><small>Entrada</small>' + money(ev.precio) + '</div>' : '')
       + '<ol><li><b>Deposita</b>' + ((v.banco||v.titular) ? '<div style="color:var(--muted);font-size:.9rem">' + esc([v.banco, v.titular].filter(Boolean).join(' · ')) + '</div>' : '')
-      + fila('Cuenta', v.cuenta) + fila('CLABE', v.clabe) + fila('Tarjeta', v.tarjeta) + (v.oxxo ? '<div class="pf"><span>Otra</span><b>' + esc(v.oxxo) + '</b></div>' : '') + '</li>'
+      + fila('Cuenta', v.cuenta) + fila('CLABE', v.clabe) + fila('Tarjeta', v.tarjeta) + fila('Zelle', v.zelle) + (v.oxxo ? '<div class="pf"><span>Otra</span><b>' + esc(v.oxxo) + '</b></div>' : '') + '</li>'
       + '<li><b>Manda tu comprobante por WhatsApp</b>' + (d ? '<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + d + '?text=' + encodeURIComponent(msg) + '">WhatsApp ' + esc(v.whatsapp) + '</a>' : '') + '</li>'
       + '<li><b>Recibe tu usuario y contraseña</b><span style="color:var(--muted);font-size:.9rem">Verificamos tu pago y te lo mandamos. Entra aquí arriba.</span></li></ol>'
       + (v.nota ? '<p class="nt">' + esc(v.nota) + '</p>' : '');

@@ -327,7 +327,7 @@ function geoDe(req, context) {
     lon: typeof g.longitude === "number" ? Math.round(g.longitude * 100) / 100 : null
   };
 }
-const publico = b => ({ u: b.u, p: b.p, evento: b.evento, nombre: b.nombre || "", creado: b.creado, disp: b.disp ? b.disp.slice(0, 6) : "", dispInfo: b.dispInfo || "", ip: b.ip || "", ciudad: b.ciudad || "", region: b.region || "", pais: b.pais || "", lat: b.lat ?? null, lon: b.lon ?? null, primera: b.primera || 0, ultima: b.ultima || 0, bloqueado: !!b.bloqueado, intentos: b.intentos || [], cliente: b.cliente || "", tel: b.tel || "", monto: b.monto ?? null, pagado: b.pagado !== false, metodo: b.metodo || "", ref: b.ref || "", pagadoEn: b.pagadoEn || 0 });
+const publico = b => ({ u: b.u, p: b.p, evento: b.evento, nombre: b.nombre || "", creado: b.creado, disp: b.disp ? b.disp.slice(0, 6) : "", dispInfo: b.dispInfo || "", ip: b.ip || "", ciudad: b.ciudad || "", region: b.region || "", pais: b.pais || "", lat: b.lat ?? null, lon: b.lon ?? null, primera: b.primera || 0, ultima: b.ultima || 0, bloqueado: !!b.bloqueado, intentos: b.intentos || [], cliente: b.cliente || "", tel: b.tel || "", monto: b.monto ?? null, pagado: b.pagado !== false, metodo: b.metodo || "", ref: b.ref || "", pagadoEn: b.pagadoEn || 0, entregado: b.entregado || 0, canal: b.canal || "", confirmado: b.confirmado || 0, bloqueoMotivo: b.bloqueoMotivo || "" });
 
 /* ============================== EN VIVO: Vultr ============================== */
 const VULTR = () => env("VULTR_API_BASE") || "https://api.vultr.com/v2";
@@ -476,6 +476,7 @@ const MOTIVOS = {
   "no-existe": "Usuario o contraseña incorrectos.",
   "bloqueado": "Este boleto fue bloqueado. Comunícate con el organizador.",
   "otro-dispositivo": "Este boleto ya se está usando en otro dispositivo. Cada boleto sirve para un solo dispositivo.",
+  "bloqueado-otro": "Este boleto se abrió en otro dispositivo y quedó ELIMINADO. Cada boleto es para un solo dispositivo y no hay reembolso. Comunícate con administración.",
   "vencido": "Este boleto es de otro evento o el evento ya terminó.",
   "sin-evento": "Todavía no hay evento en vivo.",
   "sesion": "Tu sesión terminó. Vuelve a entrar."
@@ -489,13 +490,14 @@ async function vivoEntrar(req, context) {
   const c = await cfgVivo();
   const t = await boleto(u);
   if (!t || t.p !== p) return falla("no-existe");
-  if (t.bloqueado) return falla("bloqueado");
+  if (t.bloqueado) return falla(t.bloqueoMotivo === "otro-dispositivo" ? "bloqueado-otro" : "bloqueado");
   if (!c.evento || t.evento !== c.evento.id || !c.evento.activo) return falla(c.evento && c.evento.activo ? "vencido" : "sin-evento");
   const g = geoDe(req, context);
   if (t.disp && t.disp !== disp) {
     t.intentos = [...(t.intentos || []), { f: Date.now(), info: String(b.info || "").slice(0, 120), ...g }].slice(-5);
+    if (c.bloqueoEstricto !== false) { t.bloqueado = true; t.bloqueoMotivo = "otro-dispositivo"; t.bloqueoEn = Date.now(); }
     await guardarBoleto(t);
-    return falla("otro-dispositivo");
+    return falla(c.bloqueoEstricto !== false ? "bloqueado-otro" : "otro-dispositivo");
   }
   if (!t.disp) { t.disp = disp; t.dispInfo = String(b.info || "").slice(0, 120); t.primera = Date.now(); }
   Object.assign(t, g, { ultima: Date.now() });
@@ -511,7 +513,7 @@ async function vivoLatido(req, context) {
   if (!s) return falla("sesion", 401);
   const t = await boleto(s.u);
   if (!t) return falla("no-existe");
-  if (t.bloqueado) return falla("bloqueado");
+  if (t.bloqueado) return falla(t.bloqueoMotivo === "otro-dispositivo" ? "bloqueado-otro" : "bloqueado");
   if (t.disp !== s.d) return falla("otro-dispositivo");
   if (!c.evento || !c.evento.activo || c.evento.id !== s.ev || t.evento !== s.ev) return falla("vencido");
   const g = geoDe(req, context);
@@ -546,7 +548,7 @@ async function vivoAdmin(req, accion) {
         const lista = (await boletos()).map(publico).sort((a, z) => (z.creado || 0) - (a.creado || 0));
         const ahora = Date.now();
         const obs = c.ipFija ? { servidor: "rtmp://" + c.ipFija, clave: "envivo?user=obs&pass=" + await jwt(c, { sub: "obs", iat: ahoraS(), exp: ahoraS() + 3 * 365 * 86400, mediamtx_permissions: [{ action: "publish", path: "envivo" }] }) } : null;
-        return J({ ok: true, ahora, evento: c.evento, venta: c.venta || null, partidosVen: c.partidosVen === true, servidor: srv, obs, ipFija: c.ipFija || "", tieneClave: !!env("VULTR_API_KEY"), boletos: lista, activoMs: VIVO_ACTIVO_MS });
+        return J({ ok: true, ahora, evento: c.evento, venta: c.venta || null, partidosVen: c.partidosVen === true, bloqueoEstricto: c.bloqueoEstricto !== false, servidor: srv, obs, ipFija: c.ipFija || "", tieneClave: !!env("VULTR_API_KEY"), boletos: lista, activoMs: VIVO_ACTIVO_MS });
       }
       case "evento": {
         const nombre = String(b.nombre || "").trim().slice(0, 120) || "Evento en vivo";
@@ -561,7 +563,7 @@ async function vivoAdmin(req, accion) {
         if (!c.evento) return J({ error: "Primero crea el evento." }, 400);
         const n = Math.max(1, Math.min(200, parseInt(b.n, 10) || 1));
         const nombre = String(b.nombre || "").slice(0, 80);
-        const pago = { tel: String(b.tel || "").slice(0, 20), monto: b.monto === "" || b.monto == null ? (c.evento.precio || 0) : Number(b.monto) || 0, pagado: b.pagado !== false, metodo: String(b.metodo || "").slice(0, 30), ref: String(b.ref || "").slice(0, 60) };
+        const pago = { tel: String(b.tel || "").slice(0, 20), monto: b.monto === "" || b.monto == null ? (c.evento.precio || 0) : Number(b.monto) || 0, pagado: b.pagado !== false, metodo: String(b.metodo || "").slice(0, 30), ref: String(b.ref || "").slice(0, 60), canal: String(b.canal || "").slice(0, 20) };
         const hechos = [];
         for (let i = 0; i < n; i++) {
           let u; do { u = "JR" + azar(4); } while (await boleto(u));
@@ -574,9 +576,11 @@ async function vivoAdmin(req, accion) {
         const t = await boleto(String(b.u || ""));
         if (!t) return J({ error: "No existe" }, 404);
         if (b.accion === "borrar") { await vivo().delete(kB(t.u)); return J({ ok: true }); }
-        if (b.accion === "liberar") { t.disp = ""; t.dispInfo = ""; t.intentos = []; t.ultima = 0; }
+        if (b.accion === "liberar") { t.disp = ""; t.dispInfo = ""; t.intentos = []; t.ultima = 0; if (t.bloqueoMotivo === "otro-dispositivo") { t.bloqueado = false; t.bloqueoMotivo = ""; } }
         if (b.accion === "bloquear") t.bloqueado = true;
-        if (b.accion === "desbloquear") t.bloqueado = false;
+        if (b.accion === "desbloquear") { t.bloqueado = false; t.bloqueoMotivo = ""; }
+        if (b.accion === "entregado") t.entregado = b.valor !== false ? Date.now() : 0;
+        if (b.accion === "confirmado") t.confirmado = Date.now();
         if (b.accion === "nombre") t.nombre = String(b.nombre || "").slice(0, 80);
         if (b.accion === "pago") {
           if (b.nombre != null) { t.nombre = String(b.nombre).slice(0, 80); t.cliente = t.nombre; }
@@ -584,6 +588,7 @@ async function vivoAdmin(req, accion) {
           if (b.monto != null) t.monto = Number(b.monto) || 0;
           if (b.metodo != null) t.metodo = String(b.metodo).slice(0, 30);
           if (b.ref != null) t.ref = String(b.ref).slice(0, 60);
+          if (b.canal != null) t.canal = String(b.canal).slice(0, 20);
           if (b.pagado != null) { const ya = t.pagado !== false; t.pagado = !!b.pagado; if (t.pagado && !ya) t.pagadoEn = Date.now(); if (!t.pagado) t.pagadoEn = 0; }
         }
         await guardarBoleto(t);
@@ -597,11 +602,11 @@ async function vivoAdmin(req, accion) {
       }
       case "venta": {
         const t = (k, n = 120) => String(b[k] ?? "").trim().slice(0, n);
-        await guardarCfg(x => { x.venta = { activa: !!b.activa, whatsapp: t("whatsapp", 20), banco: t("banco", 60), titular: t("titular", 80), cuenta: t("cuenta", 30), clabe: t("clabe", 30), tarjeta: t("tarjeta", 30), oxxo: t("oxxo", 120), nota: t("nota", 400) }; });
+        await guardarCfg(x => { x.venta = { activa: !!b.activa, zelle: t("zelle", 80), whatsapp: t("whatsapp", 20), banco: t("banco", 60), titular: t("titular", 80), cuenta: t("cuenta", 30), clabe: t("clabe", 30), tarjeta: t("tarjeta", 30), oxxo: t("oxxo", 120), nota: t("nota", 400) }; });
         return J({ ok: true });
       }
       case "opciones": {
-        await guardarCfg(x => { if (b.partidosVen != null) x.partidosVen = !!b.partidosVen; });
+        await guardarCfg(x => { if (b.partidosVen != null) x.partidosVen = !!b.partidosVen; if (b.bloqueoEstricto != null) x.bloqueoEstricto = !!b.bloqueoEstricto; });
         return J({ ok: true });
       }
       case "encender": await encender(req, c); return J({ ok: true });

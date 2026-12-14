@@ -16330,31 +16330,35 @@ function anuncioHTML(){
       ${ev.precio?`<div class="an-precio"><small>Entrada</small><b>${esc(money(ev.precio))}</b></div>`:''}</div>
     <ol class="an-pasos">
       <li><b>Deposita</b>${v.banco||v.titular?`<div class="small muted">${esc([v.banco, v.titular].filter(Boolean).join(' · '))}</div>`:''}
-        <div class="pago">${filaPago('Cuenta', v.cuenta)}${filaPago('CLABE', v.clabe)}${filaPago('Tarjeta', v.tarjeta)}${v.oxxo?`<div class="pago-f"><span>OXXO</span><b>${esc(v.oxxo)}</b></div>`:''}</div></li>
+        <div class="pago">${filaPago('Cuenta', v.cuenta)}${filaPago('CLABE', v.clabe)}${filaPago('Tarjeta', v.tarjeta)}${filaPago('Zelle', v.zelle)}${v.oxxo?`<div class="pago-f"><span>OXXO</span><b>${esc(v.oxxo)}</b></div>`:''}</div></li>
       <li><b>Manda foto de tu comprobante por WhatsApp</b>${wa?`<div><a class="btn ok" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp ${esc(v.whatsapp || S.ajustes.propTel)}</a></div>`:''}</li>
       <li><b>Recibe tu usuario y contraseña</b><div class="small muted">Verificamos tu pago y te lo mandamos por WhatsApp. Sirve para un solo dispositivo.</div></li>
     </ol>
+    <p class="small an-nota">⚠️ Tu acceso es para <b>un solo dispositivo</b>. Si lo abres en otro, tu usuario queda <b>eliminado</b> y no hay reembolso. Cualquier cambio, avisa a administración.</p>
     ${v.nota?`<p class="small an-nota">${esc(v.nota)}</p>`:''}
     <div class="row"><a class="btn pri lg" href="envivo.html">${ICON.envivo} Ya tengo mi entrada · Ver en vivo</a></div>
   </div>`;
 }
 
 /* ============================== ventas y pagos del PPV ============================== */
-const METODOS = ['Transferencia','Depósito','OXXO','Efectivo','Tarjeta','Cortesía','Otro'];
+const METODOS = ['Transferencia','Depósito','Zelle','OXXO','Efectivo','Tarjeta','Cortesía','Otro'];
+const CANALES = ['Preventa','Venta en palenque'];
 function ventasDe(x){
   const ev = x.evento; const del = (x.boletos||[]).filter(b=>ev && b.evento===ev.id);
   const pag = del.filter(b=>b.pagado!==false), pen = del.filter(b=>b.pagado===false);
   const suma = l => l.reduce((s,b)=>s+(+b.monto||0),0);
   const porMetodo = {}; pag.forEach(b=>{ const m = b.metodo||'Sin especificar'; porMetodo[m] = porMetodo[m] || {n:0, t:0}; porMetodo[m].n++; porMetodo[m].t += +b.monto||0; });
   const todos = x.boletos||[]; const porEvento = {}; todos.forEach(b=>{ const k = b.evento; porEvento[k] = porEvento[k] || {n:0, t:0}; if(b.pagado!==false){ porEvento[k].n++; porEvento[k].t += +b.monto||0; } });
-  return {del, pag, pen, cobrado: suma(pag), pendiente: suma(pen), porMetodo, porEvento};
+  const porCanal = {}; pag.forEach(b=>{ const m = b.canal||'Sin tipo'; porCanal[m] = porCanal[m] || {n:0, t:0}; porCanal[m].n++; porCanal[m].t += +b.monto||0; });
+  return {del, pag, pen, cobrado: suma(pag), pendiente: suma(pen), porMetodo, porEvento, porCanal};
 }
 function tarjetaVentas(x){
   const v = ventasDe(x), ev = x.evento;
   return `<div class="card" style="margin-top:16px"><div class="sec-h"><span class="sec-ic">${ICON.caja}</span><h3>Ventas y pagos del PPV</h3><span class="sp"></span>${v.del.length?`<button class="btn sm" data-act="vv-reporte">${ICON.dl} Reporte PDF</button><button class="btn sm" data-act="vv-csv">${ICON.dl} CSV</button>`:''}</div>
     ${ev ? `<p class="small muted" style="margin:0 0 10px">Evento: <b>${esc(ev.nombre)}</b>${ev.precio?' · Entrada '+money(ev.precio):''}</p>` : ''}
     <div class="stats"><div class="stat"><b>${v.pag.length}</b><span>Boletos pagados</span></div><div class="stat"><b class="res-g">${money(v.cobrado)}</b><span>Cobrado</span></div><div class="stat"><b style="color:${v.pen.length?'var(--warn)':'inherit'}">${v.pen.length}</b><span>Por cobrar</span></div><div class="stat"><b style="color:${v.pendiente?'var(--warn)':'inherit'}">${money(v.pendiente)}</b><span>Pendiente</span></div></div>
-    ${Object.keys(v.porMetodo).length ? `<div class="row" style="margin-top:10px;gap:6px">${Object.entries(v.porMetodo).map(([m,o])=>`<span class="chip">${esc(m)}: ${o.n} · ${money(o.t)}</span>`).join('')}</div>` : ''}
+    ${Object.keys(v.porMetodo).length ? `<div class="row" style="margin-top:10px;gap:6px">${Object.entries(v.porCanal).map(([m,o])=>`<span class="chip acc">${esc(m)}: ${o.n} · ${money(o.t)}</span>`).join('')}${Object.entries(v.porMetodo).map(([m,o])=>`<span class="chip">${esc(m)}: ${o.n} · ${money(o.t)}</span>`).join('')}</div>` : ''}
+    ${v.del.length ? `<p class="small muted" style="margin:8px 0 0">Entregados: <b>${v.del.filter(b=>b.entregado).length}</b> de ${v.del.length} accesos enviados${v.del.filter(b=>!b.entregado).length?` · <button class="btn sm ghost" data-act="vv-pendientes-acceso">Ver a quién falta mandar acceso</button>`:''}</p>` : ''}
     ${v.pen.length ? `<div class="tw" style="margin-top:12px"><table><thead><tr><th>Boleto</th><th>Cliente</th><th class="r">Monto</th><th></th></tr></thead><tbody>${v.pen.map(b=>`<tr><td class="num"><b>${esc(b.u)}</b></td><td>${esc(b.nombre||'—')}${b.tel?`<div class="small muted">${esc(b.tel)}</div>`:''}</td><td class="r num">${money(b.monto||0)}</td><td class="r"><button class="btn sm ok" data-act="vv-pago" data-u="${esc(b.u)}">Registrar pago</button></td></tr>`).join('')}</tbody></table></div>` : ''}
   </div>`;
 }
@@ -16403,11 +16407,16 @@ function vvProgramar(){
   clearTimeout(S.vvT);
   S.vvT = setTimeout(async ()=>{ S.vvT = null; if(S.vista!=='envivo' || !esAdmin()) return; if(!document.hidden) await vvCargar(); vvProgramar(); }, 8000);
 }
+const REGLAS_PPV = () => `⚠️ *IMPORTANTE*\n• Tu acceso es para *UN SOLO dispositivo* (un celular o una computadora).\n• Si lo abres en otro dispositivo o lo compartes, tu usuario queda *ELIMINADO* y *no hay reembolso*.\n• Para cualquier cambio avisa a administración${S.ajustes.propTel ? ': ' + S.ajustes.propTel : ''}.`;
 function vvMensaje(b, ev){
-  return `🎟️ *${(S.ajustes.app||AJ_DEF.app).toUpperCase()} · EN VIVO*\n` + (ev ? `Evento: ${ev.nombre}\n` : '') + `\nEntra aquí: ${VV_URL()}\nUsuario: *${b.u}*\nContraseña: *${b.p}*\n\n⚠️ Tu boleto sirve para *un solo dispositivo*. Si lo abres en otro celular o lo compartes, se bloquea.` + (S.ajustes.propTel ? `\n\nDudas: ${S.ajustes.propTel}` : '');
+  return `🎟️ *${(S.ajustes.app||AJ_DEF.app).toUpperCase()} · EN VIVO*\n` + (ev ? `Evento: ${ev.nombre}${ev.cuando?' · '+ev.cuando:''}\n` : '') + `\nEntra aquí: ${VV_URL()}\nUsuario: *${b.u}*\nContraseña: *${b.p}*\n\n` + REGLAS_PPV();
 }
+function vvConfirmacion(b, ev){
+  return `✅ *${(S.ajustes.app||AJ_DEF.app).toUpperCase()} · COMPRA CONFIRMADA*\n` + (b.nombre ? `Cliente: ${b.nombre}\n` : '') + (ev ? `Evento: ${ev.nombre}${ev.cuando?' · '+ev.cuando:''}\n` : '') + `Tu usuario: *${b.u}*${b.monto?`\nPagado: ${money(b.monto)}${b.metodo?' ('+b.metodo+')':''}`:''}\n\nEl *día del evento* te mandamos tu *contraseña* para entrar a ver en vivo en ${VV_URL()}\n\n` + REGLAS_PPV();
+}
+function waLink(tel, txt){ const n = waNum(tel); return 'https://wa.me/' + (n||'') + '?text=' + encodeURIComponent(txt); }
 function vvEstadoBoleto(b, x){
-  if(b.bloqueado) return '<span class="chip bad">Bloqueado</span>';
+  if(b.bloqueado) return b.bloqueoMotivo==='otro-dispositivo' ? '<span class="chip bad" title="Se abrió en otro dispositivo">Eliminado · otro dispositivo</span>' : '<span class="chip bad">Bloqueado</span>';
   if(!x.evento || b.evento !== x.evento.id) return '<span class="chip">Otro evento</span>';
   if(b.ultima && Date.now() - b.ultima < (x.activoMs||75000)) return '<span class="chip ok">● Viendo ahora</span>';
   if(b.disp) return '<span class="chip acc">Ya entró</span>';
@@ -16436,7 +16445,8 @@ function vEnVivo(){
     ${srv.estado==='apagado' ? `<p class="small muted" style="margin:0 0 12px">Enciéndelo una hora antes del evento. Tarda de 3 a 6 minutos en quedar listo. Mientras esté apagado no cobra.</p><button class="btn ok lg" data-act="vv-encender" ${x.tieneClave?'':'disabled'}>Encender transmisión</button>`
       : `<p class="small muted" style="margin:0 0 12px">${srv.estado==='listo' ? 'Listo para recibir la señal de OBS.' : 'Se está preparando. No cierres nada; esta pantalla se actualiza sola.'}${horas ? ' Encendido desde '+horas+'.' : ''} Al terminar, apágalo para que deje de cobrar.</p><button class="btn danger lg" data-act="vv-apagar">Apagar transmisión</button>`}
     <p class="small muted" style="margin:12px 0 0">Seguridad: si se te olvida apagarlo, se apaga solo cuando nadie lo ha visto en 90 minutos.</p>
-    <label class="chk" style="margin-top:10px"><input type="checkbox" ${x.partidosVen===true?'checked':''} data-act="vv-partidos-ven" data-v="${x.partidosVen===true?'0':'1'}"> <span>Dejar que los partidos vean la transmisión (con su código). <b>${x.partidosVen===true?'Activado':'Desactivado'}</b></span></label></div>
+    <label class="chk" style="margin-top:10px"><input type="checkbox" ${x.partidosVen===true?'checked':''} data-act="vv-partidos-ven" data-v="${x.partidosVen===true?'0':'1'}"> <span>Dejar que los partidos vean la transmisión (con su código). <b>${x.partidosVen===true?'Activado':'Desactivado'}</b></span></label>
+    <label class="chk" style="margin-top:6px"><input type="checkbox" ${x.bloqueoEstricto!==false?'checked':''} data-act="vv-estricto" data-v="${x.bloqueoEstricto!==false?'0':'1'}"> <span>Si un boleto se abre en otro dispositivo, <b>eliminarlo</b> (sin reembolso). <b>${x.bloqueoEstricto!==false?'Activado':'Desactivado'}</b></span></label></div>
   <div class="card"><div class="sec-h"><span class="sec-ic">${ICON.ajustes}</span><h3>Datos para OBS</h3></div>
     ${x.obs ? `<p class="small muted" style="margin:0 0 10px">En OBS: <b>Ajustes → Emisión</b> → Servicio: <b>Personalizado</b>. Se configura una sola vez.</p>
       <label class="f"><span>Servidor</span><div class="row" style="flex-wrap:nowrap"><input type="text" readonly value="${esc(x.obs.servidor)}" style="flex:1;min-width:0"><button class="btn sm" data-act="vv-copiar" data-txt="${esc(x.obs.servidor)}">Copiar</button></div></label>
@@ -16452,6 +16462,7 @@ function vEnVivo(){
   <div class="card"><div class="sec-h"><span class="sec-ic">${ICON.caja}</span><h3>Vender boletos</h3></div>
     ${ev && ev.activo ? `<div class="grid g2" style="gap:8px 14px"><label class="f"><span>Cliente</span><input type="text" id="vv-cli" placeholder="Ej. Juan Pérez" value="${esc((S.vvDraft||{})['vv-cli']||'')}"></label><label class="f"><span>Teléfono / WhatsApp</span><input type="tel" id="vv-tel" placeholder="Opcional" value="${esc((S.vvDraft||{})['vv-tel']||'')}"></label>
       <label class="f"><span>Cuántos boletos</span><input type="number" id="vv-n" min="1" max="200" value="${esc((S.vvDraft||{})['vv-n']||'1')}" inputmode="numeric"></label><label class="f"><span>Monto por boleto</span><input type="number" id="vv-m" inputmode="decimal" value="${esc((S.vvDraft||{})['vv-m'] ?? (ev.precio||''))}" placeholder="0"></label>
+      <label class="f"><span>Tipo de venta</span><select id="vv-canal">${CANALES.map(m=>`<option ${((S.vvDraft||{})['vv-canal']||'Preventa')===m?'selected':''}>${m}</option>`).join('')}</select></label>
       <label class="f"><span>Forma de pago</span><select id="vv-me">${METODOS.map(m=>`<option ${((S.vvDraft||{})['vv-me']||'Transferencia')===m?'selected':''}>${m}</option>`).join('')}</select></label><label class="f"><span>Referencia del comprobante</span><input type="text" id="vv-ref" placeholder="Opcional" value="${esc((S.vvDraft||{})['vv-ref']||'')}"></label></div>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="vv-pag" ${(S.vvDraft||{})['vv-pag']===false?'':'checked'}> Ya pagó (revisé que entró el dinero)</label>
       <button class="btn ok lg" style="margin-top:10px" data-act="vv-crear">Crear boletos</button>
@@ -16460,7 +16471,7 @@ function vEnVivo(){
   <div class="card" style="grid-column:1/-1"><div class="sec-h"><span class="sec-ic">${ICON.redes}</span><h3>Anuncio "Compra tu entrada"</h3><span class="chip ${(x.venta&&x.venta.activa)?'ok':''}" style="margin-left:auto">${(x.venta&&x.venta.activa)?'Se ve en la página':'Oculto'}</span></div>
     <p class="small muted" style="margin:0 0 12px">Aparece en la página principal y en la página de En vivo, con el nombre, la fecha y el precio del evento. Pon a dónde te depositan y tu WhatsApp; cuando te manden el comprobante, verificas y les creas su boleto aquí arriba.</p>
     ${(()=>{ const v = {whatsapp: S.ajustes.propTel||'', ...(x.venta||{})}; if(!v.whatsapp) v.whatsapp = S.ajustes.propTel||''; const D = S.vvDraft || {}; const dv = (id,val) => D['vv-v-'+id] !== undefined ? D['vv-v-'+id] : val; const f = (id,k,et,ph,tipo='text') => `<label class="f"><span>${et}</span><input type="${tipo}" id="vv-v-${id}" value="${esc(dv(id, v[k]||''))}" placeholder="${esc(ph)}"></label>`;
-      return `<div class="grid g2" style="gap:10px 16px">${f('wa','whatsapp','WhatsApp para comprar','918 125 5735','tel')}${f('banco','banco','Banco','Ej. BBVA')}${f('tit','titular','A nombre de','Ej. Francisco Jared Lara R.')}${f('cta','cuenta','Número de cuenta','Opcional')}${f('clabe','clabe','CLABE interbancaria','Opcional (18 dígitos)')}${f('tarj','tarjeta','Tarjeta para depósito / OXXO','Opcional (16 dígitos)')}${f('oxxo','oxxo','Otra forma de pago','Ej. Efectivo en el palenque')}</div>
+      return `<div class="grid g2" style="gap:10px 16px">${f('wa','whatsapp','WhatsApp para comprar','918 125 5735','tel')}${f('zelle','zelle','Zelle (correo o teléfono)','Opcional')}${f('banco','banco','Banco','Ej. BBVA')}${f('tit','titular','A nombre de','Ej. Francisco Jared Lara R.')}${f('cta','cuenta','Número de cuenta','Opcional')}${f('clabe','clabe','CLABE interbancaria','Opcional (18 dígitos)')}${f('tarj','tarjeta','Tarjeta para depósito / OXXO','Opcional (16 dígitos)')}${f('oxxo','oxxo','Otra forma de pago','Ej. Efectivo en el palenque')}</div>
       <label class="f" style="margin-top:10px"><span>Nota (opcional)</span><input type="text" id="vv-v-nota" value="${esc(dv('nota', v.nota||''))}" placeholder="Ej. Pagos hasta 1 hora antes del evento. Sin reembolsos."></label>
       <label class="row" style="gap:8px;margin:12px 0;cursor:pointer"><input type="checkbox" id="vv-v-act" ${dv('act', !!v.activa)?'checked':''} style="width:20px;height:20px"> <b>Mostrar el anuncio en la página</b></label>
       <button class="btn pri" data-act="vv-venta">Guardar anuncio</button>`; })()}
@@ -16474,13 +16485,14 @@ function vEnVivo(){
     ${lista.length ? `<div class="tw"><table><thead><tr><th>Usuario / contraseña</th><th>Estado</th><th>Dispositivo</th><th>Dónde</th><th>Última vez</th><th class="r">Acciones</th></tr></thead><tbody>${lista.map(b=>{
       const donde = [b.ciudad, b.region, b.pais].filter(Boolean).join(', ');
       const intentos = (b.intentos||[]).length;
-      return `<tr><td><b class="num">${esc(b.u)}</b> · <span class="num">${esc(b.p)}</span>${b.nombre?`<div class="small muted">${esc(b.nombre)}${b.tel?' · '+esc(b.tel):''}</div>`:''}<div>${b.pagado===false?`<span class="chip warn">Por cobrar ${money(b.monto||0)}</span>`:`<span class="chip ok">Pagado ${money(b.monto||0)}${b.metodo?' · '+esc(b.metodo):''}</span>`}</div></td>
+      return `<tr><td><b class="num">${esc(b.u)}</b> · <span class="num">${esc(b.p)}</span>${b.nombre?`<div class="small muted">${esc(b.nombre)}${b.tel?' · '+esc(b.tel):''}</div>`:''}<div>${b.pagado===false?`<span class="chip warn">Por cobrar ${money(b.monto||0)}</span>`:`<span class="chip ok">Pagado ${money(b.monto||0)}${b.metodo?' · '+esc(b.metodo):''}</span>`}${b.canal?` <span class="chip">${esc(b.canal)}</span>`:''}</div></td>
         <td>${vvEstadoBoleto(b, x)}${intentos?`<div><span class="chip warn" title="${esc((b.intentos||[]).map(i=>new Date(i.f).toLocaleString('es-MX')+' · '+(i.info||'')+' · '+[i.ciudad,i.region].filter(Boolean).join(', ')+' · '+(i.ip||'')).join('\n'))}">⚠ ${intentos} intento${intentos>1?'s':''} en otro dispositivo</span></div>`:''}</td>
         <td class="small">${b.disp?ICONO_DISP[tipoDisp(b.dispInfo)]+' ':''}${esc(b.dispInfo || (b.disp ? 'Dispositivo '+b.disp : '—'))}</td>
         <td class="small">${esc(donde||'—')}${b.ip?`<div class="muted num">IP ${esc(b.ip)}</div>`:''}</td>
         <td class="small">${esc(vvHace(b.ultima))}</td>
         <td class="r"><div class="row" style="justify-content:flex-end;gap:6px">
-          <a class="btn sm ok" href="https://wa.me/?text=${encodeURIComponent(vvMensaje(b, ev && b.evento===ev.id ? ev : null))}" target="_blank" rel="noopener">WhatsApp</a>
+          ${b.entregado ? `<span class="chip ok" title="${esc(new Date(b.entregado).toLocaleString('es-MX'))}">🔑 Acceso enviado</span>` : `<button class="btn sm" data-act="vv-enviar" data-tipo="conf" data-u="${esc(b.u)}" title="Para preventa: confirma la compra sin mandar la contraseña">✅ Confirmación${b.confirmado?' ✓':''}</button>`}
+          <button class="btn sm ok" data-act="vv-enviar" data-tipo="acceso" data-u="${esc(b.u)}" title="Manda usuario y contraseña por WhatsApp">🔑 ${b.entregado?'Reenviar':'Mandar'} acceso</button>
           <button class="btn sm" data-act="vv-copiar" data-txt="${esc(vvMensaje(b, ev && b.evento===ev.id ? ev : null))}">Copiar</button>
           <button class="btn sm" data-act="vv-pago" data-u="${esc(b.u)}">Pago</button>
           ${b.disp?`<button class="btn sm" data-act="vv-boleto" data-a="liberar" data-u="${esc(b.u)}" title="Permite entrar desde otro dispositivo">Liberar</button>`:''}
@@ -16580,6 +16592,13 @@ document.addEventListener('click', async e=>{
         <p class="small" style="margin:6px 0 0">Tus cambios <b>no se pierden</b>: están guardados en este equipo.</p>
         <div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cerrar</button>${lista.length?'<button class="btn pri" data-act="sync-reintentar">Reintentar ahora</button>':''}</div>`); break; }
     case 'sync-reintentar': cerrarModal(); S.avisoRech = false; S.apiRevisada = false; S.sync = 'ok'; subirTodo(); toast('Reintentando…'); break;
+    case 'vv-enviar': { const b = ((S.vv.datos&&S.vv.datos.boletos)||[]).find(x=>x.u===t.dataset.u) || (S.vvUltimos||[]).find(x=>x.u===t.dataset.u); if(!b) break; const ev = S.vv.datos && S.vv.datos.evento;
+      const acceso = t.dataset.tipo==='acceso';
+      window.open(waLink(b.tel, acceso ? vvMensaje(b, ev) : vvConfirmacion(b, ev)), '_blank', 'noopener');
+      vvAccion('boleto', {u:b.u, accion: acceso ? 'entregado' : 'confirmado'}, acceso ? 'Acceso marcado como enviado' : 'Confirmación enviada'); break; }
+    case 'vv-estricto': await vvAccion('opciones', {bloqueoEstricto: t.dataset.v==='1'}, t.dataset.v==='1' ? 'Si abren el boleto en otro dispositivo, se elimina' : 'Ahora solo se rechaza el segundo dispositivo'); break;
+    case 'vv-pendientes-acceso': { const x = S.vv.datos, ev = x.evento; const l = (x.boletos||[]).filter(b=>ev && b.evento===ev.id && !b.entregado && !b.bloqueado);
+      modal(`<h3>Falta mandar acceso (${l.length})</h3><p class="small muted" style="margin:0">El día del evento, mándale a cada uno su usuario y contraseña.</p><div class="tw"><table><tbody>${l.map(b=>`<tr><td><b class="num">${esc(b.u)}</b>${b.nombre?`<div class="small muted">${esc(b.nombre)}${b.tel?' · '+esc(b.tel):''}</div>`:''}</td><td class="r"><button class="btn sm ok" data-act="vv-enviar" data-tipo="acceso" data-u="${esc(b.u)}">🔑 Mandar acceso</button></td></tr>`).join('')}</tbody></table></div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Listo</button></div>`); break; }
     case 'vv-recargar': S.vv = null; render(); break;
     case 'vv-copiar': { const txt = t.dataset.txt||''; try{ await navigator.clipboard.writeText(txt); toast('Copiado'); }catch{ const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); toast('Copiado'); }catch{ toast('No se pudo copiar'); } ta.remove(); } break; }
     case 'vv-encender': t.disabled = true; t.textContent = 'Encendiendo…'; await vvAccion('encender', {}, 'Encendiendo. Tarda de 3 a 6 minutos.'); break;
@@ -16591,7 +16610,7 @@ document.addEventListener('click', async e=>{
       modal(`<h3>Editar evento</h3><label class="f"><span>Nombre del evento</span><input type="text" id="vv-en" value="${esc(ev.nombre||'')}"></label><label class="f"><span>Fecha y hora</span><input type="text" id="vv-ec" value="${esc(ev.cuando||'')}" placeholder="Ej. Sábado 20 de diciembre · 7:00 pm"></label><label class="f"><span>Precio de la entrada</span><input type="number" id="vv-ep" inputmode="decimal" value="${ev.precio||''}"></label><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn pri" data-act="vv-editar-ok">Guardar</button></div>`); break; }
     case 'vv-editar-ok': { const nombre = ($('#vv-en')||{}).value||'', cuando = ($('#vv-ec')||{}).value||'', precio = ($('#vv-ep')||{}).value||0; cerrarModal(); await vvAccion('evento-editar', {nombre, cuando, precio}, 'Evento actualizado'); S.anT && (clearTimeout(S.anT), S.anT = null); break; }
     case 'vv-venta': { const g = id => (($('#vv-v-'+id)||{}).value||'').trim();
-      const body = {whatsapp:g('wa'), banco:g('banco'), titular:g('tit'), cuenta:g('cta'), clabe:g('clabe'), tarjeta:g('tarj'), oxxo:g('oxxo'), nota:g('nota'), activa: !!($('#vv-v-act')||{}).checked};
+      const body = {zelle:g('zelle'), whatsapp:g('wa'), banco:g('banco'), titular:g('tit'), cuenta:g('cta'), clabe:g('clabe'), tarjeta:g('tarj'), oxxo:g('oxxo'), nota:g('nota'), activa: !!($('#vv-v-act')||{}).checked};
       if(body.activa && !body.whatsapp){ toast('Pon el WhatsApp donde te van a comprar'); break; }
       if(body.activa && !(S.vv.datos && S.vv.datos.evento && S.vv.datos.evento.activo)){ toast('Primero crea el evento para que se vea el anuncio'); }
       const okV = await vvAccion('venta', body, body.activa ? 'Anuncio guardado: ya se ve en tu página' : 'Anuncio guardado (oculto)'); if(okV && S.vvDraft){ Object.keys(S.vvDraft).filter(k=>k.startsWith('vv-v-')).forEach(k=>delete S.vvDraft[k]); render(); } S.anT && (clearTimeout(S.anT), S.anT = null); break; }
@@ -16600,8 +16619,8 @@ document.addEventListener('click', async e=>{
     case 'vv-reabrir': await vvAccion('evento-editar', {activo:true}, 'Evento reabierto'); break;
     case 'vv-crear': { const n = parseInt(($('#vv-n')||{}).value,10)||1; const nombre = (($('#vv-cli')||{}).value||'').trim(); t.disabled = true;
       const g = id => (($('#'+id)||{}).value||'').trim();
-      const j = await vvAccion('boletos', {n, nombre, tel:g('vv-tel'), monto:g('vv-m'), metodo:g('vv-me'), ref:g('vv-ref'), pagado: !!($('#vv-pag')||{}).checked}); if(j && S.vvDraft) ['vv-tel','vv-ref','vv-m','vv-pag'].forEach(k=>delete S.vvDraft[k]); t.disabled = false; if(!j) break; const ev = S.vv.datos && S.vv.datos.evento;
-      modal(`<h3>${j.boletos.length===1?'Boleto creado':j.boletos.length+' boletos creados'}</h3><div class="tw"><table><tbody>${j.boletos.map(b=>`<tr><td><b class="num">${esc(b.u)}</b> · <span class="num">${esc(b.p)}</span>${b.nombre?`<div class="small muted">${esc(b.nombre)}</div>`:''}</td><td class="r"><div class="row" style="justify-content:flex-end;gap:6px"><a class="btn sm ok" href="https://wa.me/?text=${encodeURIComponent(vvMensaje(b, ev))}" target="_blank" rel="noopener">WhatsApp</a><button class="btn sm" data-act="vv-copiar" data-txt="${esc(vvMensaje(b, ev))}">Copiar</button></div></td></tr>`).join('')}</tbody></table></div><div class="row" style="justify-content:flex-end"><button class="btn pri" data-act="cerrar">Listo</button></div>`);
+      const j = await vvAccion('boletos', {n, nombre, tel:g('vv-tel'), monto:g('vv-m'), metodo:g('vv-me'), ref:g('vv-ref'), canal:g('vv-canal'), pagado: !!($('#vv-pag')||{}).checked}); if(j) S.vvUltimos = j.boletos; if(j && S.vvDraft) ['vv-tel','vv-ref','vv-m','vv-pag'].forEach(k=>delete S.vvDraft[k]); t.disabled = false; if(!j) break; const ev = S.vv.datos && S.vv.datos.evento;
+      modal(`<h3>${j.boletos.length===1?'Boleto creado':j.boletos.length+' boletos creados'}</h3><div class="tw"><table><tbody>${j.boletos.map(b=>`<tr><td><b class="num">${esc(b.u)}</b> · <span class="num">${esc(b.p)}</span>${b.nombre?`<div class="small muted">${esc(b.nombre)}</div>`:''}</td><td class="r"><div class="row" style="justify-content:flex-end;gap:6px"><button class="btn sm" data-act="vv-enviar" data-tipo="conf" data-u="${esc(b.u)}">✅ Confirmación (preventa)</button><button class="btn sm ok" data-act="vv-enviar" data-tipo="acceso" data-u="${esc(b.u)}">🔑 Mandar acceso</button></div></td></tr>`).join('')}</tbody></table></div><div class="row" style="justify-content:flex-end"><button class="btn pri" data-act="cerrar">Listo</button></div>`);
       if(S.vvDraft){ delete S.vvDraft['vv-cli']; delete S.vvDraft['vv-n']; } const cli = $('#vv-cli'); if(cli) cli.value = ''; break; }
     case 'vv-boleto': { const u = t.dataset.u, ac = t.dataset.a;
       if(ac==='borrar') confirmar('Borrar boleto', `El boleto <b>${esc(u)}</b> deja de existir. Si alguien lo está usando, se le corta.`, 'Borrar', ()=>vvAccion('boleto', {u, accion:'borrar'}, 'Boleto borrado'), true);
@@ -16872,7 +16891,7 @@ document.addEventListener('change', async e=>{
     }catch{ toast('Ese archivo no es un respaldo del cotejador'); } t.value=''; }
 });
 document.addEventListener('input', e=>{ if(e.target.id==='h-q'){ S.hq = e.target.value; render(); } });
-function vvBorrador(e){ const el = e.target; if(!el.id || !/^(vv-(v-|cli$|n$|tel$|m$|me$|ref$|pag$)|av-msg$)/.test(el.id)) return; S.vvDraft = S.vvDraft || {}; S.vvDraft[el.id] = el.type==='checkbox' ? el.checked : el.value; }
+function vvBorrador(e){ const el = e.target; if(!el.id || !/^(vv-(v-|cli$|n$|tel$|m$|me$|ref$|pag$|canal$)|av-msg$)/.test(el.id)) return; S.vvDraft = S.vvDraft || {}; S.vvDraft[el.id] = el.type==='checkbox' ? el.checked : el.value; }
 document.addEventListener('input', vvBorrador); document.addEventListener('change', vvBorrador);
 document.addEventListener('visibilitychange', ()=>{ if(document.hidden){ const ae=document.activeElement; if(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) ae.blur(); guardarLocal(); } });
 window.addEventListener('pagehide', ()=>{ const ae=document.activeElement; if(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) ae.blur(); });

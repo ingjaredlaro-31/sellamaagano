@@ -7,7 +7,7 @@ export const config = { path: "/api/*" };
 /* ============================== utilidades ============================== */
 const NOCACHE = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const J = (o, s = 200, h = {}) => new Response(JSON.stringify(o), { status: s, headers: { ...NOCACHE, ...h } });
-const RUTA = /^(ajustes\/(general|fondos)|derbis\/[A-Za-z0-9_-]{1,80}|privado\/agenda)$/;
+const RUTA = /^(ajustes\/(general|fondos|patrocinios)|derbis\/[A-Za-z0-9_-]{1,80}|privado\/agenda)$/;
 const MAX_DOC = 5 * 1024 * 1024;
 const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
@@ -65,19 +65,159 @@ async function respaldo(e) {
   await cambiar(x => { if (x.respaldo === k) return false; x.respaldo = k; });
 }
 
+/* ---------- quién puede ver qué ----------
+   administrador: todo · partido o pantalla con acceso: su derby completo · los demás: solo nombres de derbis */
+const claveNombre = n => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// derbis anteriores del mismo partido (para su historial): sin caja ni notas
+function histDoc(v) {
+  const o = { ...v, hist: true };
+  delete o.caja; delete o.notas; delete o.cotejoPub; delete o.bitacora;
+  o.partidos = (v.partidos || []).map(p => ({ id: p.id, nombre: p.nombre, gallos: (p.gallos || []).map(g => ({ id: g.id, anillo: g.anillo, peso: g.peso, color: g.color })) }));
+  return o;
+}
+function stub(v) {
+  const o = { stub: true, partidos: [] };
+  for (const [k, x] of Object.entries(v || {})) {
+    if (x === null || ["string", "number", "boolean"].includes(typeof x)) o[k] = x;
+    else if (Array.isArray(x)) o[k] = [];
+  }
+  delete o.notas; delete o.inscripcion; delete o.casa;
+  return o;
+}
 async function apiTodo(req, url) {
   const { e } = await leer();
   const adm = (await esAdmin(req, e)) === true;
+  const acc = adm ? null : await accesoDe(req, e);
   const desde = parseInt(url.searchParams.get("rev") || "0", 10) || 0;
   const ver = p => adm || !p.startsWith("privado/");
-  if (!desde || desde > e.rev) {
-    const docs = {}; for (const [p, v] of Object.entries(e.docs)) if (ver(p)) docs[p] = v;
-    return J({ rev: e.rev, completo: true, docs });
+  const vista = (p, v) => {
+    if (adm || !p.startsWith("derbis/")) return v;
+    if (acc && acc.ok && p === "derbis/" + acc.d) return v;
+    if (acc && acc.ok && acc.nk && (v.partidos || []).some(x => claveNombre(x.nombre) === acc.nk)) return histDoc(v);
+    return stub(v);
+  };
+  const extra = acc && !acc.ok && acc.revocado ? { acceso: "revocado", motivo: acc.motivo } : acc && acc.ok ? { acceso: "ok" } : {};
+  // si cambió el nivel de acceso, mandar todo completo
+  const nivel = adm ? "admin" : acc && acc.ok ? "acc:" + acc.d : "pub";
+  const completo = !desde || desde > e.rev || url.searchParams.get("nivel") !== nivel;
+  if (completo) {
+    const docs = {}; for (const [p, v] of Object.entries(e.docs)) if (ver(p)) docs[p] = vista(p, v);
+    return J({ rev: e.rev, completo: true, docs, nivel, ...extra });
   }
   const docs = {}, borrados = [];
-  for (const [p, r] of Object.entries(e.revs)) if (r > desde && p in e.docs && ver(p)) docs[p] = e.docs[p];
+  for (const [p, r] of Object.entries(e.revs)) if (r > desde && p in e.docs && ver(p)) docs[p] = vista(p, e.docs[p]);
   for (const [p, r] of Object.entries(e.borr)) if (r > desde && ver(p)) borrados.push(p);
-  return J({ rev: e.rev, docs, borrados });
+  return J({ rev: e.rev, docs, borrados, nivel, ...extra });
+}
+
+/* ---------- accesos de partidos y pantalla (con cupo de dispositivos) ---------- */
+const accStore = () => getStore({ name: "sellamaagano-accesos", consistency: "strong" });
+const kA = (d, p) => "a/" + d + "/" + p;
+const CUPO_PARTIDO = 2, CUPO_PANTALLA = 3;
+function codigoPartido(p) {
+  if (p.codigo) return String(p.codigo);
+  let h = 7; for (const c of String(p.id)) h = (h * 33 + c.charCodeAt(0)) >>> 0;
+  return String(1000 + h % 9000);
+}
+async function accesoDe(req, e) {
+  const t = req.headers.get("x-acceso");
+  if (!t) return null;
+  const c = await cfgVivo();
+  const s = await leerSesion(c, t);
+  if (!s || !s.d) return { ok: false, revocado: true, motivo: "sesion" };
+  const der = e.docs["derbis/" + s.d];
+  if (!der) return { ok: false, revocado: true, motivo: "sin-derby" };
+  if (s.t === "partido" && !(der.partidos || []).some(p => p.id === s.p)) return { ok: false, revocado: true, motivo: "sin-partido" };
+  const st = accStore();
+  const a = await st.get(kA(s.d, s.t === "pantalla" ? "_pantalla" : s.p), { type: "json" });
+  if (!a || a.bloqueado) return { ok: false, revocado: true, motivo: "bloqueado" };
+  const di = (a.disps || []).find(x => x.id === s.disp);
+  if (!di) return { ok: false, revocado: true, motivo: "liberado" };
+  if (Date.now() - (di.ultima || 0) > 4 * 60000) { di.ultima = Date.now(); try { await st.setJSON(kA(s.d, s.t === "pantalla" ? "_pantalla" : s.p), a); } catch {} }
+  const yo = s.t === "partido" ? (der.partidos || []).find(p => p.id === s.p) : null;
+  return { ok: true, d: s.d, t: s.t, p: s.p, nk: yo ? claveNombre(yo.nombre) : "" };
+}
+const MOT_ACC = {
+  "codigo": "Código no encontrado en ese derby. Revísalo con el administrador.",
+  "lleno": "Ya se usaron todos los accesos de este partido. Pide al administrador que te dé uno.",
+  "bloqueado": "El administrador bloqueó este acceso.",
+  "sin-pantalla": "El administrador todavía no activa la pantalla de este derby."
+};
+async function accesoEntrar(req, context) {
+  let b; try { b = await req.json(); } catch { b = {}; }
+  const tipo = b.tipo === "pantalla" ? "pantalla" : "partido";
+  const d = String(b.derby || ""), cod = String(b.codigo || "").replace(/\D/g, ""), disp = String(b.disp || "").slice(0, 80);
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(d) || disp.length < 16 || !cod) return J({ ok: false, mensaje: MOT_ACC.codigo }, 400);
+  const { e } = await leer();
+  const der = e.docs["derbis/" + d];
+  if (!der) return J({ ok: false, mensaje: MOT_ACC.codigo }, 404);
+  const st = accStore();
+  let pid = "_pantalla", cupo = CUPO_PANTALLA, nombre = "Pantalla";
+  if (tipo === "partido") {
+    const p = (der.partidos || []).find(x => codigoPartido(x) === cod);
+    if (!p) return J({ ok: false, mensaje: MOT_ACC.codigo }, 403);
+    pid = p.id; nombre = p.nombre;
+  }
+  const g = geoDe(req, context);
+  for (let i = 0; i < 6; i++) {
+    const r = await st.getWithMetadata(kA(d, pid), { type: "json" });
+    const a = r ? r.data : { disps: [], cupo: tipo === "partido" ? CUPO_PARTIDO : CUPO_PANTALLA };
+    if (tipo === "pantalla" && (!r || !a.codigo)) return J({ ok: false, mensaje: MOT_ACC["sin-pantalla"] }, 403);
+    if (tipo === "pantalla" && a.codigo !== cod) return J({ ok: false, mensaje: MOT_ACC.codigo }, 403);
+    cupo = a.cupo ?? cupo;
+    let motivo = "";
+    if (a.bloqueado) motivo = "bloqueado";
+    let di = (a.disps || []).find(x => x.id === disp);
+    if (!motivo && !di && (a.disps || []).length >= cupo) motivo = "lleno";
+    if (motivo) {
+      a.intentos = [...(a.intentos || []), { f: Date.now(), info: String(b.info || "").slice(0, 120), ...g }].slice(-8);
+    } else {
+      if (!di) { di = { id: disp, primera: Date.now() }; a.disps = [...(a.disps || []), di]; }
+      Object.assign(di, { info: String(b.info || "").slice(0, 120), ultima: Date.now(), ...g });
+    }
+    const w = await st.setJSON(kA(d, pid), a, r ? { onlyIfMatch: r.etag } : { onlyIfNew: true });
+    if (w && w.modified === false) continue;
+    if (motivo) return J({ ok: false, mensaje: MOT_ACC[motivo] }, 403);
+    const c = await cfgVivo();
+    const token = await tokenSesion(c, { t: tipo, d, p: pid, disp, exp: Date.now() + 120 * 86400000 });
+    return J({ ok: true, token, pid, nombre });
+  }
+  return J({ ok: false, mensaje: "Intenta de nuevo." }, 503);
+}
+async function accesoAdmin(req, accion) {
+  if (!(await adminDe(req))) return J({ error: "permiso" }, 403);
+  const url = new URL(req.url);
+  let b = {}; if (req.method === "POST") { try { b = await req.json(); } catch {} }
+  const d = String(b.derby || url.searchParams.get("derby") || "");
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(d)) return J({ error: "derby" }, 400);
+  const st = accStore();
+  if (accion === "lista") {
+    const { blobs } = await st.list({ prefix: "a/" + d + "/" });
+    const out = {};
+    await Promise.all(blobs.map(async x => { out[x.key.split("/")[2]] = await st.get(x.key, { type: "json" }); }));
+    return J({ ok: true, accesos: out, cupoPartido: CUPO_PARTIDO, cupoPantalla: CUPO_PANTALLA });
+  }
+  if (accion === "accion") {
+    const pid = String(b.pid || "");
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(pid)) return J({ error: "pid" }, 400);
+    for (let i = 0; i < 6; i++) {
+      const r = await st.getWithMetadata(kA(d, pid), { type: "json" });
+      const a = r ? r.data : { disps: [], cupo: pid === "_pantalla" ? CUPO_PANTALLA : CUPO_PARTIDO };
+      if (b.accion === "cupo") a.cupo = Math.max(0, Math.min(50, parseInt(b.n, 10) || 0));
+      if (b.accion === "liberar") a.disps = (a.disps || []).filter(x => x.id !== b.disp);
+      if (b.accion === "liberar-todos") { a.disps = []; a.intentos = []; }
+      if (b.accion === "bloquear") a.bloqueado = true;
+      if (b.accion === "desbloquear") a.bloqueado = false;
+      if (b.accion === "codigo") a.codigo = /^\d{4,6}$/.test(String(b.codigo || "")) ? String(b.codigo) : String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000));
+      if (b.accion === "nombre-disp") { const di = (a.disps || []).find(x => x.id === b.disp); if (di) di.nombre = String(b.nombre || "").slice(0, 40); }
+      if (b.accion === "limpiar-intentos") a.intentos = [];
+      const w = await st.setJSON(kA(d, pid), a, r ? { onlyIfMatch: r.etag } : { onlyIfNew: true });
+      if (w && w.modified === false) continue;
+      return J({ ok: true, acceso: a });
+    }
+    return J({ error: "ocupado" }, 503);
+  }
+  return J({ error: "accion" }, 404);
 }
 
 async function apiDoc(req, url) {
@@ -89,6 +229,7 @@ async function apiDoc(req, url) {
     if (txt.length > MAX_DOC) return J({ error: "grande" }, 413);
     try { cuerpo = JSON.parse(txt); } catch { return J({ error: "json" }, 400); }
     if (!cuerpo || typeof cuerpo !== "object") return J({ error: "json" }, 400);
+    if (cuerpo.stub) return J({ error: "incompleto" }, 413);
   } else if (req.method !== "DELETE") return J({ error: "metodo" }, 405);
   let negado = false;
   const { e } = await cambiar(async x => {
@@ -119,7 +260,7 @@ async function apiRespaldo(req, k) {
 async function cfgVivo() {
   const st = vivo();
   let c = await st.get("config", { type: "json" });
-  if (c && c.jwkPriv) return c;
+  if (c && c.jwkPriv) { normEventos(c); return c; }
   const par = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
   const base = {
     secreto: b64u(crypto.getRandomValues(new Uint8Array(32))),
@@ -129,15 +270,54 @@ async function cfgVivo() {
     evento: null, servidor: null, region: "lax"
   };
   await st.setJSON("config", base, { onlyIfNew: true });
-  return await st.get("config", { type: "json" });
+  const c2 = await st.get("config", { type: "json" }); normEventos(c2); return c2;
+}
+/* ---------- varios eventos: "evento" es el que se transmite ahora ---------- */
+function normEventos(x) {
+  if (!x) return x;
+  if (!Array.isArray(x.eventos)) { x.eventos = x.evento ? [{ ...x.evento }] : []; if (x.evento && x.actualId === undefined) x.actualId = x.evento.id; }
+  const a = x.eventos.find(e => e.id === x.actualId);
+  x.evento = a ? { ...a } : null;
+  return x;
+}
+const hoyMx = () => new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 10);
+function camposEvento(e, b) {
+  const t = (k, n) => String(b[k] ?? "").trim().slice(0, n);
+  if (b.precio != null) e.precio = Number(b.precio) || 0;
+  if (b.precioPreventa != null) e.precioPreventa = Number(b.precioPreventa) || 0;
+  if (b.preventaHasta != null) e.preventaHasta = /^\d{4}-\d{2}-\d{2}$/.test(b.preventaHasta) ? b.preventaHasta : "";
+  if (b.fecha != null) e.fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha) ? b.fecha : "";
+  if (b.hora != null) e.hora = t("hora", 30);
+  if (b.lugar != null) e.lugar = t("lugar", 80);
+  if (b.cuando != null) e.cuando = t("cuando", 80);
+}
+function precioDe(e) {
+  const pre = Number(e.precioPreventa) || 0;
+  const vig = pre > 0 && (!e.preventaHasta || hoyMx() <= e.preventaHasta);
+  return { monto: vig ? pre : (Number(e.precio) || 0), tipo: vig ? "Preventa" : "Normal", preventaVigente: vig };
+}
+function cuandoDe(e) {
+  if (e.cuando) return e.cuando;
+  if (!e.fecha) return e.hora || "";
+  const d = new Date(e.fecha + "T12:00:00Z");
+  const t = d.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  return t.charAt(0).toUpperCase() + t.slice(1) + (e.hora ? " · " + e.hora : "");
+}
+function evPublico(e, c) {
+  const p = precioDe(e);
+  return { id: e.id, nombre: e.nombre, fecha: e.fecha || "", hora: e.hora || "", lugar: e.lugar || "", cuando: cuandoDe(e), precio: Number(e.precio) || 0, precioPreventa: Number(e.precioPreventa) || 0, preventaHasta: e.preventaHasta || "", preventaVigente: p.preventaVigente, montoActual: p.monto, tipo: p.tipo,
+    enVenta: e.enVenta !== false && !e.terminado, actual: e.id === c.actualId, enLinea: e.id === c.actualId && !!(c.servidor && c.servidor.listo), terminado: !!e.terminado };
 }
 async function guardarCfg(fn) {
   const st = vivo();
   for (let i = 0; i < 8; i++) {
     await cfgVivo();
     const r = await st.getWithMetadata("config", { type: "json" });
-    const c = r.data;
+    const c = normEventos(r.data);
     if ((await fn(c)) === false) return c;
+    if (c.evento && !c.eventos.some(e => e.id === c.evento.id)) { c.eventos.push({ ...c.evento }); c.actualId = c.evento.id; }
+    else if (c.evento) { const i = c.eventos.findIndex(e => e.id === c.evento.id); c.eventos[i] = { ...c.eventos[i], ...c.evento }; }
+    normEventos(c);
     const w = await st.setJSON("config", c, { onlyIfMatch: r.etag });
     if (w && w.modified === false) { await new Promise(r2 => setTimeout(r2, 60 + Math.random() * 200)); continue; }
     return c;
@@ -181,10 +361,12 @@ function geoDe(req, context) {
   const g = context?.geo || {};
   return {
     ip: context?.ip || req.headers.get("x-nf-client-connection-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || "",
-    ciudad: g.city || "", region: g.subdivision?.name || "", pais: g.country?.code || ""
+    ciudad: g.city || "", region: g.subdivision?.name || "", pais: g.country?.code || "",
+    lat: typeof g.latitude === "number" ? Math.round(g.latitude * 100) / 100 : null,
+    lon: typeof g.longitude === "number" ? Math.round(g.longitude * 100) / 100 : null
   };
 }
-const publico = b => ({ u: b.u, p: b.p, evento: b.evento, nombre: b.nombre || "", creado: b.creado, disp: b.disp ? b.disp.slice(0, 6) : "", dispInfo: b.dispInfo || "", ip: b.ip || "", ciudad: b.ciudad || "", region: b.region || "", pais: b.pais || "", primera: b.primera || 0, ultima: b.ultima || 0, bloqueado: !!b.bloqueado, intentos: b.intentos || [] });
+const publico = b => ({ u: b.u, p: b.p, evento: b.evento, nombre: b.nombre || "", creado: b.creado, disp: b.disp ? b.disp.slice(0, 6) : "", dispInfo: b.dispInfo || "", ip: b.ip || "", ciudad: b.ciudad || "", region: b.region || "", pais: b.pais || "", lat: b.lat ?? null, lon: b.lon ?? null, primera: b.primera || 0, ultima: b.ultima || 0, bloqueado: !!b.bloqueado, intentos: b.intentos || [], cliente: b.cliente || "", tel: b.tel || "", monto: b.monto ?? null, pagado: b.pagado !== false, metodo: b.metodo || "", ref: b.ref || "", pagadoEn: b.pagadoEn || 0, entregado: b.entregado || 0, canal: b.canal || "", cuenta: b.cuenta || "", confirmado: b.confirmado || 0, bloqueoMotivo: b.bloqueoMotivo || "" });
 
 /* ============================== EN VIVO: Vultr ============================== */
 const VULTR = () => env("VULTR_API_BASE") || "https://api.vultr.com/v2";
@@ -333,6 +515,7 @@ const MOTIVOS = {
   "no-existe": "Usuario o contraseña incorrectos.",
   "bloqueado": "Este boleto fue bloqueado. Comunícate con el organizador.",
   "otro-dispositivo": "Este boleto ya se está usando en otro dispositivo. Cada boleto sirve para un solo dispositivo.",
+  "bloqueado-otro": "Este boleto se abrió en otro dispositivo y quedó ELIMINADO. Cada boleto es para un solo dispositivo y no hay reembolso. Comunícate con administración.",
   "vencido": "Este boleto es de otro evento o el evento ya terminó.",
   "sin-evento": "Todavía no hay evento en vivo.",
   "sesion": "Tu sesión terminó. Vuelve a entrar."
@@ -346,13 +529,18 @@ async function vivoEntrar(req, context) {
   const c = await cfgVivo();
   const t = await boleto(u);
   if (!t || t.p !== p) return falla("no-existe");
-  if (t.bloqueado) return falla("bloqueado");
-  if (!c.evento || t.evento !== c.evento.id || !c.evento.activo) return falla(c.evento && c.evento.activo ? "vencido" : "sin-evento");
+  if (t.bloqueado) return falla(t.bloqueoMotivo === "otro-dispositivo" ? "bloqueado-otro" : "bloqueado");
+  if (!c.evento || t.evento !== c.evento.id || !c.evento.activo) {
+    const suyo = c.eventos.find(e => e.id === t.evento);
+    if (suyo && !suyo.terminado) return J({ ok: false, motivo: "aun-no", mensaje: `Tu acceso es para «${suyo.nombre}»${cuandoDe(suyo) ? " (" + cuandoDe(suyo) + ")" : ""}. Podrás entrar cuando empiece la transmisión de ese evento.` }, 403);
+    return falla(c.evento && c.evento.activo ? "vencido" : "sin-evento");
+  }
   const g = geoDe(req, context);
   if (t.disp && t.disp !== disp) {
     t.intentos = [...(t.intentos || []), { f: Date.now(), info: String(b.info || "").slice(0, 120), ...g }].slice(-5);
+    if (c.bloqueoEstricto !== false) { t.bloqueado = true; t.bloqueoMotivo = "otro-dispositivo"; t.bloqueoEn = Date.now(); }
     await guardarBoleto(t);
-    return falla("otro-dispositivo");
+    return falla(c.bloqueoEstricto !== false ? "bloqueado-otro" : "otro-dispositivo");
   }
   if (!t.disp) { t.disp = disp; t.dispInfo = String(b.info || "").slice(0, 120); t.primera = Date.now(); }
   Object.assign(t, g, { ultima: Date.now() });
@@ -368,7 +556,7 @@ async function vivoLatido(req, context) {
   if (!s) return falla("sesion", 401);
   const t = await boleto(s.u);
   if (!t) return falla("no-existe");
-  if (t.bloqueado) return falla("bloqueado");
+  if (t.bloqueado) return falla(t.bloqueoMotivo === "otro-dispositivo" ? "bloqueado-otro" : "bloqueado");
   if (t.disp !== s.d) return falla("otro-dispositivo");
   if (!c.evento || !c.evento.activo || c.evento.id !== s.ev || t.evento !== s.ev) return falla("vencido");
   const g = geoDe(req, context);
@@ -403,25 +591,46 @@ async function vivoAdmin(req, accion) {
         const lista = (await boletos()).map(publico).sort((a, z) => (z.creado || 0) - (a.creado || 0));
         const ahora = Date.now();
         const obs = c.ipFija ? { servidor: "rtmp://" + c.ipFija, clave: "envivo?user=obs&pass=" + await jwt(c, { sub: "obs", iat: ahoraS(), exp: ahoraS() + 3 * 365 * 86400, mediamtx_permissions: [{ action: "publish", path: "envivo" }] }) } : null;
-        return J({ ok: true, ahora, evento: c.evento, servidor: srv, obs, ipFija: c.ipFija || "", tieneClave: !!env("VULTR_API_KEY"), boletos: lista, activoMs: VIVO_ACTIVO_MS });
+        const sols = (await solicitudes()).map(solPublica).sort((a, z) => (z.creado || 0) - (a.creado || 0)).slice(0, 300);
+        return J({ ok: true, solicitudes: sols, eventos: c.eventos.map(e => ({ ...e, ...evPublico(e, c) })), actualId: c.actualId || null, ahora, evento: c.evento, venta: c.venta || null, partidosVen: c.partidosVen === true, bloqueoEstricto: c.bloqueoEstricto !== false, servidor: srv, obs, ipFija: c.ipFija || "", tieneClave: !!env("VULTR_API_KEY"), boletos: lista, activoMs: VIVO_ACTIVO_MS });
       }
       case "evento": {
         const nombre = String(b.nombre || "").trim().slice(0, 120) || "Evento en vivo";
-        await guardarCfg(x => { x.evento = { id: "ev" + Date.now().toString(36), nombre, precio: Number(b.precio) || 0, activo: true, creado: Date.now() }; });
-        return J({ ok: true });
+        const id = "ev" + Date.now().toString(36);
+        await guardarCfg(x => {
+          const e = { id, nombre, creado: Date.now(), activo: true, enVenta: b.enVenta !== false };
+          camposEvento(e, b); x.eventos.push(e);
+          if (!x.actualId || !x.eventos.some(y => y.id === x.actualId) || b.actual) x.actualId = id;
+          x.evento = null; normEventos(x);
+        });
+        return J({ ok: true, id });
       }
       case "evento-editar": {
-        await guardarCfg(x => { if (!x.evento) return false; if (b.nombre != null) x.evento.nombre = String(b.nombre).slice(0, 120); if (b.precio != null) x.evento.precio = Number(b.precio) || 0; if (b.activo != null) x.evento.activo = !!b.activo; });
+        await guardarCfg(x => { const e = x.eventos.find(y => y.id === (b.id || x.actualId)); if (!e) return false; if (b.nombre != null) e.nombre = String(b.nombre).slice(0, 120); camposEvento(e, b);
+          if (b.activo != null) e.activo = !!b.activo; if (b.enVenta != null) e.enVenta = !!b.enVenta; if (b.terminado != null) { e.terminado = !!b.terminado; if (e.terminado) e.activo = false; } x.evento = null; normEventos(x); });
+        return J({ ok: true });
+      }
+      case "evento-actual": {
+        await guardarCfg(x => { const e = x.eventos.find(y => y.id === b.id); if (!e) return false; x.actualId = e.id; e.activo = true; e.terminado = false; x.evento = null; normEventos(x); });
+        return J({ ok: true });
+      }
+      case "evento-borrar": {
+        const quedan = (await boletos()).filter(t => t.evento === b.id).length;
+        if (quedan && !b.forzar) return J({ error: `Este evento tiene ${quedan} boletos. Termínalo en lugar de borrarlo.` }, 400);
+        await guardarCfg(x => { x.eventos = x.eventos.filter(y => y.id !== b.id); if (x.actualId === b.id) x.actualId = null; x.evento = null; normEventos(x); });
         return J({ ok: true });
       }
       case "boletos": {
-        if (!c.evento) return J({ error: "Primero crea el evento." }, 400);
+        const evB = c.eventos.find(e => e.id === (b.evento || c.actualId));
+        if (!evB) return J({ error: "Primero crea el evento." }, 400);
+        c.evento = evB;
         const n = Math.max(1, Math.min(200, parseInt(b.n, 10) || 1));
         const nombre = String(b.nombre || "").slice(0, 80);
+        const pago = { tel: String(b.tel || "").slice(0, 20), monto: b.monto === "" || b.monto == null ? precioDe(c.evento).monto : Number(b.monto) || 0, pagado: b.pagado !== false, metodo: String(b.metodo || "").slice(0, 30), ref: String(b.ref || "").slice(0, 60), canal: String(b.canal || "").slice(0, 20) };
         const hechos = [];
         for (let i = 0; i < n; i++) {
           let u; do { u = "JR" + azar(4); } while (await boleto(u));
-          const t = { u, p: azar(6, "0123456789"), evento: c.evento.id, nombre: n === 1 ? nombre : (nombre ? nombre + " " + (i + 1) : ""), creado: Date.now() + i, disp: "", bloqueado: false };
+          const t = { u, p: azar(6, "0123456789"), evento: c.evento.id, nombre: n === 1 ? nombre : (nombre ? nombre + " " + (i + 1) : ""), creado: Date.now() + i, disp: "", bloqueado: false, cliente: nombre, ...pago, pagadoEn: pago.pagado ? Date.now() : 0 };
           await guardarBoleto(t); hechos.push(publico(t));
         }
         return J({ ok: true, boletos: hechos });
@@ -430,18 +639,47 @@ async function vivoAdmin(req, accion) {
         const t = await boleto(String(b.u || ""));
         if (!t) return J({ error: "No existe" }, 404);
         if (b.accion === "borrar") { await vivo().delete(kB(t.u)); return J({ ok: true }); }
-        if (b.accion === "liberar") { t.disp = ""; t.dispInfo = ""; t.intentos = []; t.ultima = 0; }
+        if (b.accion === "liberar") { t.disp = ""; t.dispInfo = ""; t.intentos = []; t.ultima = 0; if (t.bloqueoMotivo === "otro-dispositivo") { t.bloqueado = false; t.bloqueoMotivo = ""; } }
         if (b.accion === "bloquear") t.bloqueado = true;
-        if (b.accion === "desbloquear") t.bloqueado = false;
+        if (b.accion === "desbloquear") { t.bloqueado = false; t.bloqueoMotivo = ""; }
+        if (b.accion === "entregado") t.entregado = b.valor !== false ? Date.now() : 0;
+        if (b.accion === "confirmado") t.confirmado = Date.now();
         if (b.accion === "nombre") t.nombre = String(b.nombre || "").slice(0, 80);
+        if (b.accion === "pago") {
+          if (b.nombre != null) { t.nombre = String(b.nombre).slice(0, 80); t.cliente = t.nombre; }
+          if (b.tel != null) t.tel = String(b.tel).slice(0, 20);
+          if (b.monto != null) t.monto = Number(b.monto) || 0;
+          if (b.metodo != null) t.metodo = String(b.metodo).slice(0, 30);
+          if (b.ref != null) t.ref = String(b.ref).slice(0, 60);
+          if (b.canal != null) t.canal = String(b.canal).slice(0, 20);
+          if (b.pagado != null) { const ya = t.pagado !== false; t.pagado = !!b.pagado; if (t.pagado && !ya) t.pagadoEn = Date.now(); if (!t.pagado) t.pagadoEn = 0; }
+        }
         await guardarBoleto(t);
         return J({ ok: true });
       }
       case "limpiar": {
         const st = vivo(); const todos = await boletos();
-        const viejos = todos.filter(t => !c.evento || t.evento !== c.evento.id);
+        const vivos = new Set(c.eventos.filter(e => !e.terminado).map(e => e.id));
+        const viejos = todos.filter(t => !vivos.has(t.evento));
         await Promise.all(viejos.map(t => st.delete(kB(t.u))));
         return J({ ok: true, borrados: viejos.length });
+      }
+      case "venta": {
+        const t = (k, n = 120) => String(b[k] ?? "").trim().slice(0, n);
+        await guardarCfg(x => { x.venta = { activa: !!b.activa, zelle: t("zelle", 80), whatsapp: t("whatsapp", 20), banco: t("banco", 60), titular: t("titular", 80), cuenta: t("cuenta", 30), clabe: t("clabe", 30), tarjeta: t("tarjeta", 30), oxxo: t("oxxo", 120), nota: t("nota", 400) }; });
+        return J({ ok: true });
+      }
+      case "opciones": {
+        await guardarCfg(x => { if (b.partidosVen != null) x.partidosVen = !!b.partidosVen; if (b.bloqueoEstricto != null) x.bloqueoEstricto = !!b.bloqueoEstricto; });
+        return J({ ok: true });
+      }
+      case "sol-aprobar": case "sol-rechazar": case "sol-borrar": return await solAdmin(b, accion, c);
+      case "evidencia": {
+        const id = String(new URL(req.url).searchParams.get("id") || "").replace(/[^a-z0-9]/gi, "");
+        const sol = await vivo().get(kS(id), { type: "json" });
+        const m = sol && /^data:(image\/[a-z]+);base64,(.+)$/.exec(sol.img || "");
+        if (!m) return J({ error: "Sin foto" }, 404);
+        return new Response(Buffer.from(m[2], "base64"), { headers: { "content-type": m[1], "cache-control": "private, no-store" } });
       }
       case "encender": await encender(req, c); return J({ ok: true });
       case "apagar": await apagar(c); return J({ ok: true });
@@ -459,6 +697,126 @@ async function vivoAdmin(req, accion) {
   }
 }
 
+
+/* ============================== cuentas de clientes (PPV) ============================== */
+const ctaStore = () => getStore({ name: "sellamaagano-cuentas", consistency: "strong" });
+const claveTel = t => { const d = String(t || "").replace(/\D/g, ""); return d.length >= 10 ? "t" + d.slice(-10) : ""; };
+const claveMail = m => { const x = String(m || "").trim().toLowerCase(); return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x) ? "m" + x : ""; };
+async function hashClave(clave, sal) {
+  const k = await crypto.subtle.importKey("raw", enc.encode(clave), "PBKDF2", false, ["deriveBits"]);
+  return b64u(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(sal), iterations: 60000 }, k, 256));
+}
+const perfil = u => ({ id: u.id, nombre: u.nombre, edad: u.edad, tel: u.tel, correo: u.correo || "", ciudad: u.ciudad || "", estado: u.estado || "", pais: u.pais || "" });
+async function cuentaDe(c, token) { const s = await leerSesion(c, token); if (!s || s.k !== "cta") return null; return await ctaStore().get("u/" + s.id, { type: "json" }); }
+async function limite(clave, max) { const st = vivo(); const k = "rl/" + clave + "/" + new Date().toISOString().slice(0, 13); const n = (await st.get(k, { type: "json" })) || 0; if (n >= max) return false; await st.setJSON(k, n + 1); return true; }
+async function cuentaRegistro(req, context) {
+  let b; try { b = await req.json(); } catch { return J({ ok: false, mensaje: "Datos inválidos." }, 400); }
+  const t = k => String(b[k] ?? "").trim();
+  const edad = parseInt(b.edad, 10);
+  if (t("nombre").length < 3) return J({ ok: false, mensaje: "Escribe tu nombre completo." }, 400);
+  if (!(edad >= 18 && edad <= 110)) return J({ ok: false, mensaje: "Debes ser mayor de edad." }, 400);
+  const kt = claveTel(b.tel); if (!kt) return J({ ok: false, mensaje: "Escribe tu WhatsApp a 10 dígitos." }, 400);
+  const km = t("correo") ? claveMail(b.correo) : ""; if (t("correo") && !km) return J({ ok: false, mensaje: "El correo no es válido." }, 400);
+  if (t("clave").length < 6) return J({ ok: false, mensaje: "La contraseña debe tener mínimo 6 caracteres." }, 400);
+  const g = geoDe(req, context);
+  if (!(await limite("reg-" + (g.ip || "x").replace(/[^0-9a-f.:]/gi, ""), 10))) return J({ ok: false, mensaje: "Demasiados intentos. Intenta más tarde." }, 429);
+  const st = ctaStore();
+  if (await st.get("i/" + kt, { type: "json" })) return J({ ok: false, mensaje: "Ya hay una cuenta con ese WhatsApp. Inicia sesión." }, 409);
+  if (km && await st.get("i/" + km, { type: "json" })) return J({ ok: false, mensaje: "Ya hay una cuenta con ese correo. Inicia sesión." }, 409);
+  const id = "c" + Date.now().toString(36) + azar(3).toLowerCase(), sal = b64u(crypto.getRandomValues(new Uint8Array(12)));
+  const u = { id, nombre: t("nombre").slice(0, 80), edad, tel: t("tel").slice(0, 20), correo: t("correo").slice(0, 80), ciudad: t("ciudad").slice(0, 60), estado: t("estado").slice(0, 60), pais: t("pais").slice(0, 40), enterado: t("enterado").slice(0, 60), sal, hash: await hashClave(t("clave"), sal), creado: Date.now(), ip: g.ip, geo: [g.ciudad, g.region, g.pais].filter(Boolean).join(", ") };
+  const w = await st.setJSON("i/" + kt, { id }, { onlyIfNew: true }); if (w && w.modified === false) return J({ ok: false, mensaje: "Ya hay una cuenta con ese WhatsApp. Inicia sesión." }, 409);
+  if (km) await st.setJSON("i/" + km, { id });
+  await st.setJSON("u/" + id, u);
+  const c = await cfgVivo();
+  return J({ ok: true, token: await tokenSesion(c, { k: "cta", id, exp: Date.now() + 90 * 86400000 }), perfil: perfil(u) });
+}
+async function cuentaEntrar(req, context) {
+  let b; try { b = await req.json(); } catch { return J({ ok: false }, 400); }
+  const g = geoDe(req, context);
+  if (!(await limite("log-" + (g.ip || "x").replace(/[^0-9a-f.:]/gi, ""), 30))) return J({ ok: false, mensaje: "Demasiados intentos. Espera un rato." }, 429);
+  const k = claveTel(b.usuario) || claveMail(b.usuario);
+  const st = ctaStore(); const ix = k ? await st.get("i/" + k, { type: "json" }) : null; const u = ix ? await st.get("u/" + ix.id, { type: "json" }) : null;
+  if (!u || (await hashClave(String(b.clave || ""), u.sal)) !== u.hash) return J({ ok: false, mensaje: "WhatsApp/correo o contraseña incorrectos." }, 403);
+  const c = await cfgVivo();
+  return J({ ok: true, token: await tokenSesion(c, { k: "cta", id: u.id, exp: Date.now() + 90 * 86400000 }), perfil: perfil(u) });
+}
+async function cuentaMis(req) {
+  let b; try { b = await req.json(); } catch { b = {}; }
+  const c = await cfgVivo(); const u = await cuentaDe(c, b.token);
+  if (!u) return J({ ok: false, motivo: "sesion" }, 401);
+  const sols = (await solicitudes()).filter(x => x.cuenta === u.id);
+  const bols = (await boletos()).filter(x => x.cuenta === u.id);
+  const porEvento = {};
+  for (const x of sols.sort((a, z) => a.creado - z.creado)) porEvento[x.evento] = { estado: x.estado, folio: x.folio, motivo: x.motivo || "", conImg: !!x.img, solicitud: x.id, monto: x.monto, tipo: x.tipo || "" };
+  for (const t of bols) porEvento[t.evento] = { ...(porEvento[t.evento] || {}), estado: t.bloqueado ? "bloqueado" : "acceso", usuario: t.u, clave: t.p, bloqueoMotivo: t.bloqueoMotivo || "" };
+  return J({ ok: true, perfil: perfil(u), accesos: porEvento });
+}
+
+/* ============================== EN VIVO: solicitudes de compra desde la página ============================== */
+const kS = id => "s/" + id;
+const IMG_OK = /^data:image\/(jpeg|png|webp);base64,/;
+async function solicitudes() {
+  const st = vivo(); const { blobs } = await st.list({ prefix: "s/" });
+  return (await Promise.all(blobs.map(x => st.get(x.key, { type: "json" })))).filter(Boolean);
+}
+const solPublica = s => { const { token, img, ...r } = s; return { ...r, conImg: !!s.img }; };
+async function vivoSolicitar(req, context) {
+  let b; try { const t = await req.text(); if (t.length > 900000) return J({ ok: false, mensaje: "La foto es muy pesada." }, 413); b = JSON.parse(t); } catch { return J({ ok: false, mensaje: "Datos inválidos." }, 400); }
+  const c = await cfgVivo();
+  const cta = b.token ? await cuentaDe(c, b.token) : null;
+  if (cta) Object.assign(b, { nombre: cta.nombre, edad: cta.edad, tel: cta.tel, correo: cta.correo, ciudad: cta.ciudad, estado: cta.estado, pais: cta.pais });
+  const evS = c.eventos.find(e => e.id === (b.evento || c.actualId));
+  if (!evS || evS.terminado || evS.enVenta === false) return J({ ok: false, mensaje: "La venta de entradas para este evento no está abierta." }, 403);
+  if (cta) { const ya = (await solicitudes()).find(x => x.cuenta === cta.id && x.evento === evS.id && x.estado !== "rechazado"); if (ya) return J({ ok: false, mensaje: ya.estado === "aprobado" ? "Ya tienes acceso a este evento." : "Ya tienes una solicitud en revisión para este evento." }, 409); }
+  const pr = precioDe(evS);
+  const s = k => String(b[k] ?? "").trim();
+  const edad = parseInt(b.edad, 10);
+  if (s("nombre").length < 3) return J({ ok: false, mensaje: "Escribe tu nombre completo." }, 400);
+  if (!(edad >= 18 && edad <= 110)) return J({ ok: false, mensaje: "Debes ser mayor de edad para comprar." }, 400);
+  if (s("tel").replace(/\D/g, "").length < 10) return J({ ok: false, mensaje: "Escribe tu WhatsApp a 10 dígitos." }, 400);
+  if (b.img && !IMG_OK.test(b.img)) return J({ ok: false, mensaje: "La foto no es válida." }, 400);
+  const g = geoDe(req, context);
+  // límite: 6 solicitudes por hora por conexión
+  const st = vivo(); const rk = "rl/" + (g.ip || "x").replace(/[^0-9a-f.:]/gi, "") + "/" + new Date().toISOString().slice(0, 13);
+  const n = (await st.get(rk, { type: "json" })) || 0;
+  if (n >= 6) return J({ ok: false, mensaje: "Demasiadas solicitudes. Intenta más tarde o escríbenos por WhatsApp." }, 429);
+  await st.setJSON(rk, n + 1);
+  const id = Date.now().toString(36) + azar(4).toLowerCase();
+  const sol = { id, folio: "C-" + azar(5), token: b64u(crypto.getRandomValues(new Uint8Array(18))), evento: evS.id, cuenta: cta ? cta.id : "", tipo: pr.tipo, estado: "pendiente", creado: Date.now(),
+    nombre: s("nombre").slice(0, 80), edad, ciudad: s("ciudad").slice(0, 60), estadoMx: s("estado").slice(0, 60), pais: s("pais").slice(0, 40), tel: s("tel").slice(0, 20), correo: s("correo").slice(0, 80), enterado: s("enterado").slice(0, 60), metodo: s("metodo").slice(0, 30), ref: s("ref").slice(0, 60), nota: s("nota").slice(0, 300),
+    img: b.img || "", imgEn: b.img ? Date.now() : 0, monto: pr.monto, ip: g.ip, geo: [g.ciudad, g.region, g.pais].filter(Boolean).join(", ") };
+  await st.setJSON(kS(id), sol);
+  return J({ ok: true, id, token: sol.token, folio: sol.folio });
+}
+async function vivoSolicitud(req) {
+  let b; try { const t = await req.text(); if (t.length > 900000) return J({ ok: false, mensaje: "La foto es muy pesada." }, 413); b = JSON.parse(t); } catch { return J({ ok: false }, 400); }
+  const st = vivo(); const sol = await st.get(kS(String(b.id || "").replace(/[^a-z0-9]/gi, "")), { type: "json" });
+  let okCta = false; if (sol && b.cta && sol.cuenta) { const cfg = await cfgVivo(); const u = await cuentaDe(cfg, b.cta); okCta = !!(u && u.id === sol.cuenta); }
+  if (!sol || (sol.token !== b.token && !okCta)) return J({ ok: false, mensaje: "No encontramos tu solicitud." }, 404);
+  if (b.img) { if (!IMG_OK.test(b.img)) return J({ ok: false, mensaje: "La foto no es válida." }, 400); sol.img = b.img; sol.imgEn = Date.now(); if (sol.estado === "rechazado") sol.estado = "pendiente"; await st.setJSON(kS(sol.id), sol); }
+  const c = await cfgVivo();
+  const out = { ok: true, folio: sol.folio, estado: sol.estado, motivo: sol.motivo || "", conImg: !!sol.img, evento: c.evento && c.evento.id === sol.evento ? { nombre: c.evento.nombre, cuando: c.evento.cuando || "", precio: c.evento.precio || 0 } : null };
+  if (sol.estado === "aprobado" && sol.u) { const t = await boleto(sol.u); if (t) { out.usuario = t.u; out.clave = t.p; } }
+  return J(out);
+}
+async function solAdmin(b, accion, c) {
+  const st = vivo(); const id = String(b.id || "").replace(/[^a-z0-9]/gi, "");
+  const sol = await st.get(kS(id), { type: "json" }); if (!sol) return J({ error: "No existe" }, 404);
+  if (accion === "sol-aprobar") {
+    if (sol.estado === "aprobado" && sol.u) return J({ ok: true, u: sol.u });
+    if (!c.eventos.some(e => e.id === sol.evento && !e.terminado)) return J({ error: "El evento de esta solicitud ya terminó o no existe." }, 400);
+    let u; do { u = "JR" + azar(4); } while (await boleto(u));
+    const t = { u, p: azar(6, "0123456789"), evento: sol.evento, nombre: sol.nombre, cliente: sol.nombre, tel: sol.tel, monto: b.monto != null && b.monto !== "" ? Number(b.monto) || 0 : sol.monto, metodo: b.metodo || sol.metodo, ref: sol.ref || sol.folio, canal: "En línea" + (sol.tipo ? " · " + sol.tipo : ""), cuenta: sol.cuenta || "", pagado: true, pagadoEn: Date.now(), creado: Date.now(), disp: "", bloqueado: false, entregado: Date.now(), solicitud: sol.id };
+    await guardarBoleto(t);
+    sol.estado = "aprobado"; sol.u = u; sol.resuelto = Date.now(); await st.setJSON(kS(id), sol);
+    return J({ ok: true, u });
+  }
+  if (accion === "sol-rechazar") { sol.estado = "rechazado"; sol.motivo = String(b.motivo || "").slice(0, 200); sol.resuelto = Date.now(); await st.setJSON(kS(id), sol); return J({ ok: true }); }
+  if (accion === "sol-borrar") { await st.delete(kS(id)); return J({ ok: true }); }
+  return J({ error: "accion" }, 404);
+}
+
 /* ============================== router ============================== */
 export default async (req, context) => {
   const url = new URL(req.url);
@@ -466,7 +824,7 @@ export default async (req, context) => {
   try {
     if (ruta === "todo" && req.method === "GET") return await apiTodo(req, url);
     if (ruta === "doc") return await apiDoc(req, url);
-    if (ruta === "info") return J({ modo: "nube", app: "SE LLAMA A GANO", vivo: true });
+    if (ruta === "info") return J({ modo: "nube", app: "SE LLAMA A GANO", vivo: true, version: 8 });
     if (ruta === "respaldos") return await apiRespaldos(req);
     if (ruta.startsWith("respaldo/")) return await apiRespaldo(req, decodeURIComponent(ruta.slice(9)));
     if (ruta === "vivo/jwks") {
@@ -474,6 +832,55 @@ export default async (req, context) => {
       const { kty, n, e } = c.jwkPub;
       return J({ keys: [{ kty, n, e, alg: "RS256", use: "sig", kid: c.kid }] }, 200, { "cache-control": "public, max-age=300" });
     }
+    if (ruta === "vivo/anuncio") {
+      const c = await cfgVivo();
+      const lista = c.eventos.filter(e => !e.terminado && e.visible !== false).map(e => evPublico(e, c)).sort((a, z) => (z.actual - a.actual) || (a.fecha || "9").localeCompare(z.fecha || "9"));
+      const v = c.venta ? { ...c.venta, activa: c.venta.activa !== false } : null;
+      const prin = lista.find(e => e.actual && e.enVenta) || lista.find(e => e.enVenta) || lista.find(e => e.actual) || null;
+      const ev = prin ? { id: prin.id, nombre: prin.nombre, precio: prin.montoActual, precioNormal: prin.precio, tipo: prin.tipo, cuando: prin.cuando } : null;
+      return J({ ok: true, activo: !!(prin && prin.enVenta && v && v.activa), evento: ev, eventos: lista, venta: v, enLinea: !!(c.servidor && c.servidor.listo) }, 200, { "cache-control": "no-store" });
+    }
+    if (ruta === "acceso/entrar" && req.method === "POST") return await accesoEntrar(req, context);
+    if (ruta.startsWith("acceso/admin/")) return await accesoAdmin(req, ruta.slice(13));
+    if (ruta.startsWith("foto/")) {
+      const gid = ruta.slice(5);
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(gid)) return J({ error: "ruta" }, 400);
+      const st = getStore({ name: "sellamaagano-fotos", consistency: "strong" });
+      if (req.method === "GET") {
+        const f = await st.get(gid, { type: "json" });
+        if (!f || !f.img) return new Response("no", { status: 404, headers: { "cache-control": "no-store" } });
+        const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(f.img);
+        if (!m) return new Response("no", { status: 404 });
+        const larga = "public, max-age=31536000, immutable";
+        return new Response(Buffer.from(m[2], "base64"), { headers: { "content-type": m[1], "cache-control": larga, "netlify-cdn-cache-control": larga } });
+      }
+      if (!(await adminDe(req))) return J({ error: "permiso" }, 403);
+      if (req.method === "DELETE") { await st.delete(gid); return J({ ok: true }); }
+      if (req.method === "PUT") {
+        const txt = await req.text();
+        if (txt.length > 600000) return J({ error: "grande" }, 413);
+        let b; try { b = JSON.parse(txt); } catch { return J({ error: "json" }, 400); }
+        if (!/^data:image\/(jpeg|png|webp);base64,/.test(b.img || "")) return J({ error: "imagen" }, 400);
+        await st.setJSON(gid, { img: b.img, v: String(b.v || ""), f: Date.now() });
+        return J({ ok: true });
+      }
+      return J({ error: "metodo" }, 405);
+    }
+    if (ruta === "vivo/pantalla" && req.method === "POST") {
+      const { e } = await leer();
+      const adm = (await esAdmin(req, e)) === true;
+      const acc = adm ? null : await accesoDe(req, e);
+      const c = await cfgVivo();
+      if (!adm && !(acc && acc.ok && (acc.t === "pantalla" || (acc.t === "partido" && c.partidosVen === true)))) return J({ ok: false }, 403);
+      const srv = c.servidor && c.servidor.id && c.servidor.listo ? c.servidor : null;
+      if (!srv) return J({ ok: true, servidor: false });
+      return J({ ok: true, servidor: true, url: (env("VIVO_ESQUEMA") || "https") + "://" + srv.host + "/envivo/index.m3u8", jwt: await jwt(c, { sub: "pantalla", iat: ahoraS(), exp: ahoraS() + 300, mediamtx_permissions: [{ action: "read", path: "envivo" }] }) });
+    }
+    if (ruta === "cuenta/registro" && req.method === "POST") return await cuentaRegistro(req, context);
+    if (ruta === "cuenta/entrar" && req.method === "POST") return await cuentaEntrar(req, context);
+    if (ruta === "cuenta/mis" && req.method === "POST") return await cuentaMis(req);
+    if (ruta === "vivo/solicitar" && req.method === "POST") return await vivoSolicitar(req, context);
+    if (ruta === "vivo/solicitud" && req.method === "POST") return await vivoSolicitud(req);
     if (ruta === "vivo/entrar" && req.method === "POST") return await vivoEntrar(req, context);
     if (ruta === "vivo/latido" && req.method === "POST") return await vivoLatido(req, context);
     if (ruta === "vivo/salir" && req.method === "POST") return await vivoSalir(req);

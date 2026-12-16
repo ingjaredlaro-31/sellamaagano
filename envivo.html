@@ -268,12 +268,33 @@ footer{text-align:center;color:var(--tenue);font-size:.8rem;padding:18px 16px ca
 @media (max-width:420px){
   .marca-h b{font-size:1.1rem}.marca-h small{display:none}
   .yo > span:not(.av){display:none}.yo{padding:4px}
+  .ib-casa{display:none}.top-in{gap:8px}.ib{width:40px;height:40px}
   .dos{grid-template-columns:1fr}
   .ctrl input[type=range]{display:none}
   .panel{padding:18px 16px}
   .precio .p1 b{font-size:2.6rem}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.tour{position:fixed;inset:0;z-index:9000}
+.tour-velo{position:absolute;inset:0}
+.tour.sin .tour-velo{background:rgba(10,7,5,.72)}
+.tour-hueco{position:fixed;border-radius:14px;box-shadow:0 0 0 3px #e8b954,0 0 0 9999px rgba(10,7,5,.72);transition:left .3s,top .3s,width .3s,height .3s;pointer-events:none}
+.tour.sin .tour-hueco{box-shadow:none}
+.tour-tip{position:fixed;background:#1e1713;color:#f3eadc;border:1px solid #4d3e33;border-radius:18px;padding:16px 16px 12px;box-shadow:0 20px 60px rgba(0,0,0,.55);transition:left .3s,top .3s;font-family:"Barlow",system-ui,sans-serif;text-align:left}
+.tour-tip::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;border-radius:18px 18px 0 0;background:linear-gradient(90deg,#d0342c 50%,#22875a 50%)}
+.tour-tip.entra{animation:tourIn .28s ease-out}
+@keyframes tourIn{from{opacity:0;transform:translateY(8px)}}
+.tour-n{font-size:.82rem;font-weight:700;color:#e8b954;margin:2px 0 4px}
+.tour-t{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:800;font-size:1.55rem;line-height:1.05;margin:0 0 6px;text-transform:uppercase;letter-spacing:.01em;color:#f3eadc}
+.tour-x{margin:0 0 12px;font-size:1rem;line-height:1.45;color:#e4d6c2}
+.tour-x b{color:#fff}
+.tour-pts{display:flex;gap:5px;margin:0 0 12px}.tour-pts i{height:5px;flex:1;border-radius:5px;background:#3b2f27}.tour-pts i.on{background:#e8b954}
+.tour-b{display:flex;gap:8px;align-items:center}
+.tour-b button{appearance:none;font:inherit;font-weight:700;border-radius:12px;min-height:44px;padding:8px 16px;cursor:pointer;border:1px solid #4d3e33;background:#2a201a;color:#f3eadc}
+.tour-b .tour-saltar{background:none;border:0;color:#b3a18a;padding:8px 4px}
+.tour-b .tour-sig{background:#22875a;border-color:transparent;color:#fff;font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:1.15rem;letter-spacing:.03em}
+.tour-b button:focus-visible{outline:3px solid #e8b954;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.tour-hueco,.tour-tip{transition:none}.tour-tip.entra{animation:none}}
 </style>
 </head>
 <body>
@@ -286,8 +307,9 @@ footer{text-align:center;color:var(--tenue);font-size:.8rem;padding:18px 16px ca
       <a href="#perfil" data-nav="perfil">Mi perfil</a>
     </nav>
     <div class="der">
+      <button class="ib" id="b-ayuda" title="Cómo funciona" aria-label="Cómo funciona"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4"/><path d="M12 17.2h.01"/></svg></button>
       <button class="ib" id="b-inst" hidden title="Instalar la app" aria-label="Instalar la app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg></button>
-      <a class="ib" href="./" title="Ir al programa de cotejo" aria-label="Ir al programa de cotejo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10"/></svg></a>
+      <a class="ib ib-casa" href="./" title="Ir al programa de cotejo" aria-label="Ir al programa de cotejo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10"/></svg></a>
       <a class="yo sin" id="h-yo" href="#cuenta">Entrar</a>
     </div>
   </div>
@@ -299,6 +321,7 @@ footer{text-align:center;color:var(--tenue);font-size:.8rem;padding:18px 16px ca
     <div id="hero"><div class="cargando"><div class="giro"></div><span>Cargando eventos…</span></div></div>
     <div id="ev-mas"></div>
     <p class="nota-pie small"><a href="#entrar" class="muted">Compré en el palenque y tengo usuario y contraseña</a></p>
+    <p class="nota-pie small" style="margin-top:10px"><a href="./" class="muted">Ver el programa de cotejo</a></p>
   </section>
 
   <!-- MIS ACCESOS -->
@@ -864,10 +887,72 @@ $('#b-inst').onclick = function(){
 };
 if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function(){});
 
+/* ===== Tour de bienvenida ===== */
+var TOUR = null;
+function tourVisible(el){ if(!el) return false; var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; }
+function tourBuscar(sel){ if(!sel) return null; var l = document.querySelectorAll(sel); for(var i = 0; i < l.length; i++){ if(tourVisible(l[i])) return l[i]; } return null; }
+function tourCerrar(fin){ if(!TOUR) return; clearInterval(TOUR.iv); window.removeEventListener('resize', TOUR.re); document.removeEventListener('keydown', TOUR.kd); TOUR.root.remove(); if(fin !== false) try{ localStorage.setItem(TOUR.clave, '1'); }catch(e){} var cb = TOUR.alFin; TOUR = null; if(cb) cb(); }
+function tourIniciar(pasos, clave, alFin){
+  if(TOUR) tourCerrar(false);
+  var ps = pasos.filter(function(p){ return !p.el || tourBuscar(p.el); }); if(!ps.length) return;
+  var root = document.createElement('div'); root.className = 'tour'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Cómo funciona');
+  root.innerHTML = '<div class="tour-velo"></div><div class="tour-hueco"></div><div class="tour-tip"><div class="tour-n"></div><h3 class="tour-t"></h3><p class="tour-x"></p><div class="tour-pts"></div><div class="tour-b"><button type="button" class="tour-saltar">Saltar</button><span style="flex:1"></span><button type="button" class="tour-atras">Atrás</button><button type="button" class="tour-sig">Siguiente</button></div></div>';
+  document.body.appendChild(root);
+  TOUR = { ps: ps, i: 0, root: root, clave: clave, alFin: alFin };
+  root.querySelector('.tour-saltar').onclick = function(){ tourCerrar(); };
+  root.querySelector('.tour-atras').onclick = function(){ tourIr(TOUR.i - 1); };
+  root.querySelector('.tour-sig').onclick = function(){ if(TOUR.i >= TOUR.ps.length - 1) tourCerrar(); else tourIr(TOUR.i + 1); };
+  root.querySelector('.tour-velo').onclick = function(){ root.querySelector('.tour-sig').focus(); };
+  TOUR.re = function(){ tourPos(); }; window.addEventListener('resize', TOUR.re);
+  TOUR.kd = function(e){ if(e.key === 'Escape') tourCerrar(); else if(e.key === 'ArrowRight') root.querySelector('.tour-sig').click(); else if(e.key === 'ArrowLeft' && TOUR.i > 0) tourIr(TOUR.i - 1); }; document.addEventListener('keydown', TOUR.kd);
+  TOUR.iv = setInterval(tourPos, 400);
+  tourIr(0);
+}
+function tourIr(i){
+  var T = TOUR; if(!T) return; T.i = Math.max(0, Math.min(i, T.ps.length - 1)); var p = T.ps[T.i], r = T.root;
+  r.querySelector('.tour-n').textContent = (T.i + 1) + ' de ' + T.ps.length;
+  r.querySelector('.tour-t').textContent = p.t; r.querySelector('.tour-x').innerHTML = p.x;
+  r.querySelector('.tour-pts').innerHTML = T.ps.map(function(_, k){ return '<i class="' + (k === T.i ? 'on' : '') + '"></i>'; }).join('');
+  r.querySelector('.tour-atras').hidden = T.i === 0;
+  r.querySelector('.tour-sig').textContent = T.i === T.ps.length - 1 ? (p.fin || '¡Listo!') : 'Siguiente';
+  var el = tourBuscar(p.el);
+  if(el){ var rc = el.getBoundingClientRect(); if(rc.top < 70 || rc.bottom > innerHeight - 90) el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  var tip = r.querySelector('.tour-tip'); tip.classList.remove('entra'); void tip.offsetWidth; tip.classList.add('entra');
+  tourPos(); setTimeout(tourPos, 380); r.querySelector('.tour-sig').focus({ preventScroll: true });
+}
+function tourPos(){
+  var T = TOUR; if(!T) return; var p = T.ps[T.i], el = tourBuscar(p.el), h = T.root.querySelector('.tour-hueco'), tip = T.root.querySelector('.tour-tip');
+  var W = innerWidth, H = innerHeight, m = 12;
+  if(!el){ h.style.cssText = 'left:50%;top:50%;width:0;height:0'; T.root.classList.add('sin'); tip.style.cssText = 'left:' + Math.max(m, (W - Math.min(420, W - 2*m)) / 2) + 'px;top:' + Math.max(m, (H - tip.offsetHeight) / 2) + 'px;width:' + Math.min(420, W - 2*m) + 'px'; return; }
+  T.root.classList.remove('sin');
+  var rc = el.getBoundingClientRect(), pad = 6;
+  var x = Math.max(4, rc.left - pad), y = Math.max(4, rc.top - pad), w = Math.min(W - 8, rc.right + pad) - x, hh = Math.min(H - 8, rc.bottom + pad) - y;
+  h.style.cssText = 'left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + hh + 'px';
+  var tw = Math.min(380, W - 2*m), th = tip.offsetHeight, tx, ty;
+  if(W < 600){ tx = m; tw = W - 2*m; ty = (rc.top + rc.bottom) / 2 > H * 0.52 ? Math.max(m, y - th - 12) : Math.min(H - th - m, y + hh + 12); if(ty < m || ty + th > H - m) ty = rc.top > H / 2 ? m : H - th - m; }
+  else { tx = Math.max(m, Math.min(W - tw - m, rc.left + rc.width / 2 - tw / 2)); ty = rc.bottom + 14 + th < H - m ? y + hh + 12 : (rc.top - th - 14 > m ? y - th - 12 : Math.max(m, Math.min(H - th - m, rc.top))); if(rc.top - th - 14 <= m && rc.bottom + 14 + th >= H - m){ tx = rc.right + 14 + tw < W - m ? rc.right + 14 : Math.max(m, rc.left - tw - 14); } }
+  tip.style.cssText = 'left:' + tx + 'px;top:' + ty + 'px;width:' + tw + 'px';
+}
+
+function tourEnvivo(){
+  if(S.vista !== 'eventos'){ ir('eventos'); setTimeout(tourEnvivo, 500); return; }
+  tourIniciar([
+    { t:'Bienvenido a la transmisión', x:'Aquí compras tu entrada y ves los derbis <b>en vivo</b> desde tu celular, tablet o computadora. Te enseño cómo en menos de un minuto.' },
+    { el:'.hero .ruedo', t:'Cuánto falta', x:'Este círculo cuenta los días y las horas para el derby. Cuando empieza, se pone rojo y dice <b>EN VIVO</b>.' },
+    { el:'.hero .precio', t:'El precio', x:'Si compras en <b>preventa</b> pagas menos. Aquí ves los dos precios y cuánto ahorras.' },
+    { el:'.hero .acc', t:'Compra tu acceso', x:'Toca aquí. Creas tu cuenta, pagas con los datos que te aparecen y subes la foto de tu comprobante. Nosotros revisamos el pago y te damos acceso.' },
+    { el:'.nav-m [data-nav=accesos], .nav-d [data-nav=accesos]', t:'Mis accesos', x:'Aquí ves si tu pago ya se aprobó, tu <b>usuario</b> y tu <b>contraseña</b>. El día del evento aparece el botón <b>Ver en vivo</b>.' },
+    { el:'#h-yo', t:'Tu cuenta', x:'Entra o crea tu cuenta. En <b>Mi perfil</b> cambias tus datos, tu foto y tu contraseña.' },
+    { t:'Un solo dispositivo', x:'Cada acceso sirve en <b>un solo</b> celular o computadora. Si lo abres en otro, se elimina y no hay reembolso. Para cualquier cambio, avisa a administración.' },
+    { el:'#b-inst', t:'Instala la app', x:'Tócalo para tener la transmisión como app en la pantalla de tu celular.' },
+    { el:'#b-ayuda', t:'¿Lo quieres ver otra vez?', x:'Toca este botón cuando quieras repasar cómo funciona.', fin:'¡Entendido!' }
+  ], 'sla-tour-envivo');
+}
+$('#b-ayuda').onclick = function(){ tourEnvivo(); };
 /* ================= inicio ================= */
 pintarYo();
 if(S.token && (!location.hash || location.hash === '#ver' || location.hash === '#eventos')) iniciar(); else enrutar();
-anuncio().then(function(){ if(/^#comprar/.test(location.hash) && S.vista !== 'compra') enrutar(); if(S.vista === 'compra' && PEND) pintarPago(PEND); });
+anuncio().then(function(){ if(/^#comprar/.test(location.hash) && S.vista !== 'compra') enrutar(); if(S.vista === 'compra' && PEND) pintarPago(PEND); if(S.vista === 'eventos' && !LS.get('sla-tour-envivo')) setTimeout(function(){ if(S.vista === 'eventos' && !TOUR) tourEnvivo(); }, 900); });
 cargarMis();
 setInterval(anuncio, 45000);
 setInterval(function(){ if(CTA && !document.hidden) cargarMis(); }, 20000);

@@ -592,7 +592,8 @@ async function vivoAdmin(req, accion) {
         const ahora = Date.now();
         const obs = c.ipFija ? { servidor: "rtmp://" + c.ipFija, clave: "envivo?user=obs&pass=" + await jwt(c, { sub: "obs", iat: ahoraS(), exp: ahoraS() + 3 * 365 * 86400, mediamtx_permissions: [{ action: "publish", path: "envivo" }] }) } : null;
         const sols = (await solicitudes()).map(solPublica).sort((a, z) => (z.creado || 0) - (a.creado || 0)).slice(0, 300);
-        return J({ ok: true, solicitudes: sols, eventos: c.eventos.map(e => ({ ...e, ...evPublico(e, c) })), actualId: c.actualId || null, ahora, evento: c.evento, venta: c.venta || null, partidosVen: c.partidosVen === true, bloqueoEstricto: c.bloqueoEstricto !== false, servidor: srv, obs, ipFija: c.ipFija || "", tieneClave: !!env("VULTR_API_KEY"), boletos: lista, activoMs: VIVO_ACTIVO_MS });
+        const nAyudas = (await ctaStore().list({ prefix: "r/" })).blobs.length;
+        return J({ ok: true, nAyudas, solicitudes: sols, eventos: c.eventos.map(e => ({ ...e, ...evPublico(e, c) })), actualId: c.actualId || null, ahora, evento: c.evento, venta: c.venta || null, partidosVen: c.partidosVen === true, bloqueoEstricto: c.bloqueoEstricto !== false, servidor: srv, obs, ipFija: c.ipFija || "", tieneClave: !!env("VULTR_API_KEY"), boletos: lista, activoMs: VIVO_ACTIVO_MS });
       }
       case "evento": {
         const nombre = String(b.nombre || "").trim().slice(0, 120) || "Evento en vivo";
@@ -674,6 +675,7 @@ async function vivoAdmin(req, accion) {
         return J({ ok: true });
       }
       case "sol-aprobar": case "sol-rechazar": case "sol-borrar": return await solAdmin(b, accion, c);
+      case "cuentas": case "cuenta-clave": case "cuenta-borrar": case "ayuda-borrar": return await cuentasAdmin(b, accion, c);
       case "evidencia": {
         const id = String(new URL(req.url).searchParams.get("id") || "").replace(/[^a-z0-9]/gi, "");
         const sol = await vivo().get(kS(id), { type: "json" });
@@ -706,7 +708,10 @@ async function hashClave(clave, sal) {
   const k = await crypto.subtle.importKey("raw", enc.encode(clave), "PBKDF2", false, ["deriveBits"]);
   return b64u(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(sal), iterations: 60000 }, k, 256));
 }
-const perfil = u => ({ id: u.id, nombre: u.nombre, edad: u.edad, tel: u.tel, correo: u.correo || "", ciudad: u.ciudad || "", estado: u.estado || "", pais: u.pais || "" });
+const perfil = u => ({ id: u.id, nombre: u.nombre, edad: u.edad, tel: u.tel, correo: u.correo || "", ciudad: u.ciudad || "", estado: u.estado || "", pais: u.pais || "", foto: u.foto || "", creado: u.creado || 0, tieneCodigo: !!u.rcHash, temporal: !!u.temporal });
+const ABC_RC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const normRC = x => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+async function nuevoCodigo(u) { const k = azar(8, ABC_RC); u.rcHash = await hashClave("rc:" + k, u.sal); return k.slice(0, 4) + "-" + k.slice(4); }
 async function cuentaDe(c, token) { const s = await leerSesion(c, token); if (!s || s.k !== "cta") return null; return await ctaStore().get("u/" + s.id, { type: "json" }); }
 async function limite(clave, max) { const st = vivo(); const k = "rl/" + clave + "/" + new Date().toISOString().slice(0, 13); const n = (await st.get(k, { type: "json" })) || 0; if (n >= max) return false; await st.setJSON(k, n + 1); return true; }
 async function cuentaRegistro(req, context) {
@@ -727,9 +732,10 @@ async function cuentaRegistro(req, context) {
   const u = { id, nombre: t("nombre").slice(0, 80), edad, tel: t("tel").slice(0, 20), correo: t("correo").slice(0, 80), ciudad: t("ciudad").slice(0, 60), estado: t("estado").slice(0, 60), pais: t("pais").slice(0, 40), enterado: t("enterado").slice(0, 60), sal, hash: await hashClave(t("clave"), sal), creado: Date.now(), ip: g.ip, geo: [g.ciudad, g.region, g.pais].filter(Boolean).join(", ") };
   const w = await st.setJSON("i/" + kt, { id }, { onlyIfNew: true }); if (w && w.modified === false) return J({ ok: false, mensaje: "Ya hay una cuenta con ese WhatsApp. Inicia sesión." }, 409);
   if (km) await st.setJSON("i/" + km, { id });
+  const codigo = await nuevoCodigo(u); u.ultimo = u.creado; u.ingresos = 1;
   await st.setJSON("u/" + id, u);
   const c = await cfgVivo();
-  return J({ ok: true, token: await tokenSesion(c, { k: "cta", id, exp: Date.now() + 90 * 86400000 }), perfil: perfil(u) });
+  return J({ ok: true, token: await tokenSesion(c, { k: "cta", id, exp: Date.now() + 90 * 86400000 }), perfil: perfil(u), codigo });
 }
 async function cuentaEntrar(req, context) {
   let b; try { b = await req.json(); } catch { return J({ ok: false }, 400); }
@@ -738,6 +744,8 @@ async function cuentaEntrar(req, context) {
   const k = claveTel(b.usuario) || claveMail(b.usuario);
   const st = ctaStore(); const ix = k ? await st.get("i/" + k, { type: "json" }) : null; const u = ix ? await st.get("u/" + ix.id, { type: "json" }) : null;
   if (!u || (await hashClave(String(b.clave || ""), u.sal)) !== u.hash) return J({ ok: false, mensaje: "WhatsApp/correo o contraseña incorrectos." }, 403);
+  u.ultimo = Date.now(); u.ingresos = (u.ingresos || 0) + 1; u.ultimoGeo = [g.ciudad, g.region, g.pais].filter(Boolean).join(", "); u.ultimaIp = g.ip || "";
+  await st.setJSON("u/" + u.id, u);
   const c = await cfgVivo();
   return J({ ok: true, token: await tokenSesion(c, { k: "cta", id: u.id, exp: Date.now() + 90 * 86400000 }), perfil: perfil(u) });
 }
@@ -750,7 +758,105 @@ async function cuentaMis(req) {
   const porEvento = {};
   for (const x of sols.sort((a, z) => a.creado - z.creado)) porEvento[x.evento] = { estado: x.estado, folio: x.folio, motivo: x.motivo || "", conImg: !!x.img, solicitud: x.id, monto: x.monto, tipo: x.tipo || "" };
   for (const t of bols) porEvento[t.evento] = { ...(porEvento[t.evento] || {}), estado: t.bloqueado ? "bloqueado" : "acceso", usuario: t.u, clave: t.p, bloqueoMotivo: t.bloqueoMotivo || "" };
-  return J({ ok: true, perfil: perfil(u), accesos: porEvento });
+  const evs = Object.fromEntries((c.eventos || []).map(e => [e.id, e]));
+  const compras = Object.entries(porEvento).map(([id, a]) => { const e = evs[id] || {}; const sol = sols.filter(x => x.evento === id).pop() || {}; return { evento: id, nombre: e.nombre || "Evento", cuando: cuandoDe(e), lugar: e.lugar || "", terminado: !!e.terminado || !evs[id], estado: a.estado, monto: a.monto || sol.monto || 0, tipo: a.tipo || "", metodo: sol.metodo || "", folio: a.folio || "", fecha: sol.creado || 0, usuario: a.usuario || "" }; }).sort((a, z) => (z.fecha || 0) - (a.fecha || 0));
+  return J({ ok: true, perfil: perfil(u), accesos: porEvento, compras });
+}
+
+async function cuentaBody(req) { try { return await req.json(); } catch { return {}; } }
+async function cuentaPerfil(req) {
+  const b = await cuentaBody(req); const c = await cfgVivo(); const u = await cuentaDe(c, b.token);
+  if (!u) return J({ ok: false, motivo: "sesion" }, 401);
+  const st = ctaStore(); const t = (k, n) => String(b[k] ?? "").trim().slice(0, n);
+  if (b.nombre != null) { if (t("nombre", 80).length < 3) return J({ ok: false, mensaje: "Escribe tu nombre completo." }, 400); u.nombre = t("nombre", 80); }
+  if (b.edad != null) { const e = parseInt(b.edad, 10); if (!(e >= 18 && e <= 110)) return J({ ok: false, mensaje: "Debes ser mayor de edad." }, 400); u.edad = e; }
+  for (const [k, n] of [["ciudad", 60], ["estado", 60], ["pais", 40]]) if (b[k] != null) u[k] = t(k, n);
+  if (b.correo != null && t("correo", 80).toLowerCase() !== String(u.correo || "").toLowerCase()) {
+    const km = t("correo", 80) ? claveMail(b.correo) : ""; if (t("correo", 80) && !km) return J({ ok: false, mensaje: "El correo no es válido." }, 400);
+    if (km) { const ya = await st.get("i/" + km, { type: "json" }); if (ya && ya.id !== u.id) return J({ ok: false, mensaje: "Ese correo ya está en otra cuenta." }, 409); await st.setJSON("i/" + km, { id: u.id }); }
+    const viejo = claveMail(u.correo); if (viejo) await st.delete("i/" + viejo);
+    u.correo = t("correo", 80);
+  }
+  if (b.tel != null && claveTel(b.tel) !== claveTel(u.tel)) {
+    const kt = claveTel(b.tel); if (!kt) return J({ ok: false, mensaje: "Escribe tu WhatsApp a 10 dígitos." }, 400);
+    const ya = await st.get("i/" + kt, { type: "json" }); if (ya && ya.id !== u.id) return J({ ok: false, mensaje: "Ese WhatsApp ya está en otra cuenta." }, 409);
+    await st.setJSON("i/" + kt, { id: u.id }); const viejo = claveTel(u.tel); if (viejo) await st.delete("i/" + viejo); u.tel = t("tel", 20);
+  }
+  if (b.foto != null) { const f = String(b.foto); if (f && (!IMG_OK.test(f) || f.length > 120000)) return J({ ok: false, mensaje: "La foto no sirve. Prueba con otra." }, 400); u.foto = f; }
+  await st.setJSON("u/" + u.id, u);
+  return J({ ok: true, perfil: perfil(u) });
+}
+async function cuentaClave(req) {
+  const b = await cuentaBody(req); const c = await cfgVivo(); const u = await cuentaDe(c, b.token);
+  if (!u) return J({ ok: false, motivo: "sesion" }, 401);
+  if ((await hashClave(String(b.actual || ""), u.sal)) !== u.hash) return J({ ok: false, mensaje: "Tu contraseña actual no es correcta." }, 403);
+  const n = String(b.nueva || ""); if (n.length < 6) return J({ ok: false, mensaje: "La nueva contraseña debe tener mínimo 6 caracteres." }, 400);
+  u.hash = await hashClave(n, u.sal); delete u.temporal; u.cambioClave = Date.now();
+  await ctaStore().setJSON("u/" + u.id, u);
+  return J({ ok: true, perfil: perfil(u) });
+}
+async function cuentaCodigo(req) {
+  const b = await cuentaBody(req); const c = await cfgVivo(); const u = await cuentaDe(c, b.token);
+  if (!u) return J({ ok: false, motivo: "sesion" }, 401);
+  if ((await hashClave(String(b.clave || ""), u.sal)) !== u.hash) return J({ ok: false, mensaje: "Contraseña incorrecta." }, 403);
+  const codigo = await nuevoCodigo(u); await ctaStore().setJSON("u/" + u.id, u);
+  return J({ ok: true, codigo, perfil: perfil(u) });
+}
+async function cuentaRecuperar(req, context) {
+  const b = await cuentaBody(req); const g = geoDe(req, context);
+  if (!(await limite("rec-" + (g.ip || "x").replace(/[^0-9a-f.:]/gi, ""), 12))) return J({ ok: false, mensaje: "Demasiados intentos. Espera una hora." }, 429);
+  const k = claveTel(b.usuario) || claveMail(b.usuario); const st = ctaStore();
+  const ix = k ? await st.get("i/" + k, { type: "json" }) : null; const u = ix ? await st.get("u/" + ix.id, { type: "json" }) : null;
+  if (!u || !u.rcHash || (await hashClave("rc:" + normRC(b.codigo), u.sal)) !== u.rcHash) return J({ ok: false, mensaje: "El WhatsApp/correo o el código de recuperación no coinciden." }, 403);
+  const n = String(b.nueva || ""); if (n.length < 6) return J({ ok: false, mensaje: "La nueva contraseña debe tener mínimo 6 caracteres." }, 400);
+  u.hash = await hashClave(n, u.sal); delete u.temporal; u.cambioClave = Date.now(); u.ultimo = Date.now(); u.ingresos = (u.ingresos || 0) + 1;
+  const codigo = await nuevoCodigo(u); await st.setJSON("u/" + u.id, u);
+  const c = await cfgVivo();
+  return J({ ok: true, codigo, token: await tokenSesion(c, { k: "cta", id: u.id, exp: Date.now() + 90 * 86400000 }), perfil: perfil(u) });
+}
+async function cuentaAyuda(req, context) {
+  const b = await cuentaBody(req); const g = geoDe(req, context);
+  if (!(await limite("ayu-" + (g.ip || "x").replace(/[^0-9a-f.:]/gi, ""), 5))) return J({ ok: false, mensaje: "Ya recibimos tu solicitud. Espera a que te contactemos." }, 429);
+  const usuario = String(b.usuario || "").trim().slice(0, 80); if (usuario.length < 5) return J({ ok: false, mensaje: "Escribe tu WhatsApp o correo." }, 400);
+  const k = claveTel(usuario) || claveMail(usuario); const st = ctaStore();
+  const ix = k ? await st.get("i/" + k, { type: "json" }) : null;
+  const id = "r" + Date.now().toString(36) + azar(3).toLowerCase();
+  await st.setJSON("r/" + id, { id, usuario, cuenta: ix ? ix.id : "", nombre: String(b.nombre || "").trim().slice(0, 80), contacto: String(b.contacto || "").trim().slice(0, 40), creado: Date.now(), geo: [g.ciudad, g.region, g.pais].filter(Boolean).join(", ") });
+  return J({ ok: true });
+}
+async function todasCuentas() {
+  const st = ctaStore(); const { blobs } = await st.list({ prefix: "u/" });
+  return (await Promise.all(blobs.map(x => st.get(x.key, { type: "json" })))).filter(Boolean);
+}
+async function ayudas() {
+  const st = ctaStore(); const { blobs } = await st.list({ prefix: "r/" });
+  return (await Promise.all(blobs.map(x => st.get(x.key, { type: "json" })))).filter(Boolean).sort((a, z) => z.creado - a.creado);
+}
+async function cuentasAdmin(b, accion, c) {
+  const st = ctaStore();
+  if (accion === "cuentas") {
+    const [us, sols, bols, ay] = await Promise.all([todasCuentas(), solicitudes(), boletos(), ayudas()]);
+    const nomEv = Object.fromEntries((c.eventos || []).map(e => [e.id, e.nombre]));
+    const lista = us.map(u => {
+      const compras = sols.filter(x => x.cuenta === u.id).map(x => { const t = bols.find(y => y.cuenta === u.id && y.evento === x.evento); return { evento: x.evento, nombreEv: nomEv[x.evento] || "Evento", estado: t ? (t.bloqueado ? "bloqueado" : "acceso") : x.estado, monto: x.monto || 0, metodo: x.metodo || "", folio: x.folio || "", fecha: x.creado, usuario: t ? t.u : "" }; }).sort((a, z) => z.fecha - a.fecha);
+      return { id: u.id, nombre: u.nombre, edad: u.edad, tel: u.tel, correo: u.correo || "", ciudad: u.ciudad || "", estado: u.estado || "", pais: u.pais || "", enterado: u.enterado || "", foto: u.foto || "", creado: u.creado, ultimo: u.ultimo || u.creado, ingresos: u.ingresos || 0, geo: u.ultimoGeo || u.geo || "", temporal: !!u.temporal, tieneCodigo: !!u.rcHash, compras, pagado: compras.filter(x => x.estado === "acceso" || x.estado === "aprobado").reduce((s, x) => s + (Number(x.monto) || 0), 0) };
+    }).sort((a, z) => (z.ultimo || 0) - (a.ultimo || 0));
+    return J({ ok: true, cuentas: lista, ayudas: ay });
+  }
+  if (accion === "cuenta-clave") {
+    const u = await st.get("u/" + String(b.id || ""), { type: "json" }); if (!u) return J({ ok: false, mensaje: "No existe esa cuenta." }, 404);
+    const clave = azar(6, "23456789"); u.hash = await hashClave(clave, u.sal); u.temporal = true; u.cambioClave = Date.now();
+    await st.setJSON("u/" + u.id, u);
+    for (const r of await ayudas()) if (r.cuenta === u.id) await st.delete("r/" + r.id);
+    return J({ ok: true, clave, nombre: u.nombre, tel: u.tel, correo: u.correo || "" });
+  }
+  if (accion === "cuenta-borrar") {
+    const u = await st.get("u/" + String(b.id || ""), { type: "json" }); if (!u) return J({ ok: true });
+    for (const k of [claveTel(u.tel), claveMail(u.correo)]) if (k) await st.delete("i/" + k);
+    await st.delete("u/" + u.id); return J({ ok: true });
+  }
+  if (accion === "ayuda-borrar") { await st.delete("r/" + String(b.id || "").replace(/[^a-z0-9]/gi, "")); return J({ ok: true }); }
+  return J({ error: "accion" }, 404);
 }
 
 /* ============================== EN VIVO: solicitudes de compra desde la página ============================== */
@@ -824,7 +930,7 @@ export default async (req, context) => {
   try {
     if (ruta === "todo" && req.method === "GET") return await apiTodo(req, url);
     if (ruta === "doc") return await apiDoc(req, url);
-    if (ruta === "info") return J({ modo: "nube", app: "SE LLAMA A GANO", vivo: true, version: 8 });
+    if (ruta === "info") return J({ modo: "nube", app: "SE LLAMA A GANO", vivo: true, version: 9 });
     if (ruta === "respaldos") return await apiRespaldos(req);
     if (ruta.startsWith("respaldo/")) return await apiRespaldo(req, decodeURIComponent(ruta.slice(9)));
     if (ruta === "vivo/jwks") {
@@ -879,6 +985,11 @@ export default async (req, context) => {
     if (ruta === "cuenta/registro" && req.method === "POST") return await cuentaRegistro(req, context);
     if (ruta === "cuenta/entrar" && req.method === "POST") return await cuentaEntrar(req, context);
     if (ruta === "cuenta/mis" && req.method === "POST") return await cuentaMis(req);
+    if (ruta === "cuenta/perfil" && req.method === "POST") return await cuentaPerfil(req);
+    if (ruta === "cuenta/clave" && req.method === "POST") return await cuentaClave(req);
+    if (ruta === "cuenta/codigo" && req.method === "POST") return await cuentaCodigo(req);
+    if (ruta === "cuenta/recuperar" && req.method === "POST") return await cuentaRecuperar(req, context);
+    if (ruta === "cuenta/ayuda" && req.method === "POST") return await cuentaAyuda(req, context);
     if (ruta === "vivo/solicitar" && req.method === "POST") return await vivoSolicitar(req, context);
     if (ruta === "vivo/solicitud" && req.method === "POST") return await vivoSolicitud(req);
     if (ruta === "vivo/entrar" && req.method === "POST") return await vivoEntrar(req, context);

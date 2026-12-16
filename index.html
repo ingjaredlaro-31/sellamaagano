@@ -657,6 +657,12 @@ html[data-letra="chica"]{font-size:14px} html[data-letra="grande"]{font-size:18.
 .ev-adm{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;background:var(--surface-2)}
 .ev-adm.actual{border-color:var(--ok);box-shadow:0 0 0 2px color-mix(in srgb,var(--ok) 25%,transparent)}.ev-adm.term{opacity:.6}
 .ev-t{flex:1 1 280px;min-width:0;display:grid;gap:3px}.ev-a{display:flex;flex-wrap:wrap;gap:6px}
+.cta-it{display:grid;grid-template-columns:auto 1fr auto;gap:6px 12px;align-items:start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.cta-av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:linear-gradient(90deg,#c62828 50%,#1f7a45 50%);overflow:hidden;flex:none}.cta-av img{width:100%;height:100%;object-fit:cover}
+.cta-a{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.cta-it .compras{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+@media (max-width:700px){.cta-it{grid-template-columns:auto 1fr}.cta-a{grid-column:1/-1;justify-content:flex-start}}
+.clave-tmp{font-size:2.4rem;font-weight:800;letter-spacing:.14em;text-align:center;padding:12px;border:2px dashed var(--gold-2);border-radius:12px;margin:10px 0;user-select:all}
 .sol-it{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;border:1px solid var(--line);border-left:4px solid var(--gold-2);border-radius:12px;padding:10px 12px;margin:8px 0;background:var(--surface-2)}
 .sol-it.aprobado{border-left-color:var(--ok)}.sol-it.rechazado{border-left-color:var(--bad)}
 .sol-t{flex:1 1 260px;min-width:0;display:grid;gap:2px}.sol-a{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
@@ -15533,7 +15539,7 @@ function vRedes(d){
 const EN_RED = !!window.__RED__;
 const EN_NUBE = !!window.__NUBE__;
 const EN_API = EN_RED || EN_NUBE;
-const API_MIN = 7;
+const API_MIN = 9;
 function nubeDB(){
   const docs = {}; const subs = []; let listo = false, rev = 0, timer = null, sinFuncion = false, nivel = '';
   const emitir = () => subs.forEach(f=>f());
@@ -16396,6 +16402,30 @@ async function pdfVentas(x){
 }
 
 /* ============================== solicitudes de compra (desde la página) ============================== */
+function tarjetaCuentas(x){
+  if(!S.ctas && !S.ctasCargando) cargarCuentas();
+  const c = S.ctas, ay = c ? c.ayudas : [], n = x.nAyudas || (ay||[]).length;
+  const ini = t => String(t||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+  const est = e => e==='acceso'||e==='aprobado' ? 'ok' : e==='pendiente' ? 'warn' : 'bad';
+  const nomE = {acceso:'con acceso', aprobado:'con acceso', pendiente:'en revisión', rechazado:'rechazada', bloqueado:'eliminado'};
+  const fila = u => `<div class="cta-it" data-q="${esc([u.nombre,u.tel,u.correo,u.ciudad,u.estado,u.pais].join(' ').toLowerCase())}"><span class="cta-av">${u.foto?`<img src="${esc(u.foto)}" alt="">`:esc(ini(u.nombre))}</span>
+    <div style="min-width:0"><b>${esc(u.nombre)}</b> <span class="small muted">· ${esc(u.edad)} años${u.temporal?' · <span class="chip warn">clave temporal</span>':''}</span>
+      <div class="small">📱 ${esc(u.tel)}${u.correo?' · ✉️ '+esc(u.correo):''}</div>
+      <div class="small muted">📍 ${esc([u.ciudad,u.estado,u.pais].filter(Boolean).join(', ')||'—')}${u.geo?' · entró desde '+esc(u.geo):''}</div>
+      <div class="small muted">Se registró ${esc(new Date(u.creado).toLocaleDateString('es-MX',{day:'numeric',month:'short',year:'numeric'}))} · último ingreso ${esc(vvHace(u.ultimo))} · ${u.ingresos} ${u.ingresos===1?'vez':'veces'}${u.enterado?' · se enteró por '+esc(u.enterado):''}</div>
+      <div class="compras">${u.compras.length?u.compras.map(k=>`<span class="chip ${est(k.estado)}">${esc(k.nombreEv)} · ${money(k.monto)} · ${nomE[k.estado]||esc(k.estado)}${k.usuario?' · '+esc(k.usuario):''}</span>`).join(''):'<span class="chip">Sin compras</span>'}${u.pagado?`<span class="chip ok">Total pagado ${money(u.pagado)}</span>`:''}</div></div>
+    <div class="cta-a"><button class="btn sm" data-act="cta-clave" data-id="${esc(u.id)}">🔑 Contraseña nueva</button><a class="btn sm" href="https://wa.me/${waNum(u.tel)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn sm danger" data-act="cta-borrar" data-id="${esc(u.id)}">Borrar</button></div></div>`;
+  const filaAy = a => { const u = c && c.cuentas.find(k=>k.id===a.cuenta); return `<div class="sol-it pendiente"><div class="sol-t"><b>${esc(a.nombre||a.usuario)}</b> <span class="small muted">· ${esc(vvHace(a.creado))}</span>
+      <div class="small">Cuenta que dice: <b>${esc(a.usuario)}</b> ${u?`<span class="chip ok">Sí existe: ${esc(u.nombre)}</span>`:'<span class="chip bad">No hay cuenta con ese dato</span>'}</div>
+      <div class="small muted">${a.contacto?'📱 contactar al '+esc(a.contacto)+' · ':''}${a.geo?'desde '+esc(a.geo):''}</div></div>
+    <div class="sol-a">${u?`<button class="btn sm ok" data-act="cta-clave" data-id="${esc(u.id)}">🔑 Darle contraseña nueva</button>`:''}${a.contacto||u?`<a class="btn sm" href="https://wa.me/${waNum(a.contacto||u.tel)}" target="_blank" rel="noopener">WhatsApp</a>`:''}<button class="btn sm" data-act="ayuda-borrar" data-id="${esc(a.id)}">Descartar</button></div></div>`; };
+  return `<div class="card" style="margin-top:16px"><div class="sec-h"><span class="sec-ic">👥</span><h3>Cuentas de clientes</h3><span class="chip" style="margin-left:auto">${c?c.cuentas.length:'…'} cuentas</span>${n?`<span class="chip warn">${n} piden ayuda</span>`:''}<button class="btn sm ghost" data-act="cta-act">Actualizar</button></div>
+    <p class="small muted" style="margin:0 0 10px">Aquí ves quién se registró, sus datos y lo que ha comprado. Las contraseñas van <b>cifradas</b>: nadie puede verlas, ni tú. Si un cliente la olvida, dale <b>Contraseña nueva</b> y mándasela por WhatsApp; al entrar, la página le pide cambiarla. También pueden recuperarla solos con su <b>código de recuperación</b>.</p>
+    ${ay&&ay.length?`<h4 style="margin:6px 0 8px">Piden recuperar su cuenta</h4>${ay.map(filaAy).join('')}<h4 style="margin:14px 0 8px">Todas las cuentas</h4>`:''}
+    ${!c ? '<p class="muted small">Cargando cuentas…</p>' : c.error ? `<p class="small" style="color:var(--bad)">${esc(c.error)}</p>` : c.cuentas.length ? `<input type="search" id="cta-q" placeholder="Buscar por nombre, WhatsApp, correo o ciudad" style="width:100%;margin:0 0 10px">${c.cuentas.map(fila).join('')}` : '<p class="muted small" style="margin:0">Todavía nadie crea su cuenta.</p>'}</div>`;
+}
+async function cargarCuentas(){ S.ctasCargando = true; try{ const j = await vvApi('cuentas', {}); S.ctas = {cuentas: j.cuentas||[], ayudas: j.ayudas||[]}; }catch(e){ S.ctas = {cuentas:[], ayudas:[], error: e.message}; } S.ctasCargando = false; if(S.vista==='envivo') render(); }
+document.addEventListener('input', e => { if(e.target.id !== 'cta-q') return; const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('.cta-it').forEach(r => r.hidden = q && !r.dataset.q.includes(q)); });
 function tarjetaSolicitudes(x){
   const todas = (x.solicitudes||[]);
   const pen = todas.filter(s=>s.estado==='pendiente'), res = todas.filter(s=>s.estado!=='pendiente');
@@ -16520,6 +16550,7 @@ function vEnVivo(){
   const lista = (x.boletos||[]).slice().sort((a,b)=>((ev&&b.evento===ev.id)-(ev&&a.evento===ev.id)) || (b.ultima||0)-(a.ultima||0) || (b.creado||0)-(a.creado||0));
   const viejos = lista.filter(b=>!ev || b.evento!==ev.id).length;
   h += tarjetaSolicitudes(x);
+  h += tarjetaCuentas(x);
   h += tarjetaMapa(x);
   h += tarjetaVentas(x);
   h += `<div class="card" style="margin-top:16px"><div class="sec-h"><span class="sec-ic">${ICON.partidos}</span><h3>Boletos y quién está viendo</h3>${viejos?`<button class="btn ghost sm" style="margin-left:auto;white-space:normal" data-act="vv-limpiar">Borrar ${viejos} de eventos pasados</button>`:''}</div>
@@ -16653,6 +16684,13 @@ document.addEventListener('click', async e=>{
     case 'vv-pendientes-acceso': { const x = S.vv.datos, ev = x.evento; const l = (x.boletos||[]).filter(b=>ev && b.evento===ev.id && !b.entregado && !b.bloqueado);
       modal(`<h3>Falta mandar acceso (${l.length})</h3><p class="small muted" style="margin:0">El día del evento, mándale a cada uno su usuario y contraseña.</p><div class="tw"><table><tbody>${l.map(b=>`<tr><td><b class="num">${esc(b.u)}</b>${b.nombre?`<div class="small muted">${esc(b.nombre)}${b.tel?' · '+esc(b.tel):''}</div>`:''}</td><td class="r"><button class="btn sm ok" data-act="vv-enviar" data-tipo="acceso" data-u="${esc(b.u)}">🔑 Mandar acceso</button></td></tr>`).join('')}</tbody></table></div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Listo</button></div>`); break; }
     case 'sol-ver': verEvidencia(t.dataset.id); break;
+    case 'cta-act': S.ctas = null; cargarCuentas(); toast('Actualizando cuentas…'); break;
+    case 'cta-clave': { const u = S.ctas && S.ctas.cuentas.find(k=>k.id===t.dataset.id); confirmar('Contraseña nueva', `Se le pondrá una contraseña temporal a <b>${esc(u?u.nombre:'este cliente')}</b>. La anterior deja de servir.`, 'Generar contraseña', async () => {
+        try{ const j = await vvApi('cuenta-clave', {id:t.dataset.id}); const msg = `Hola ${String(j.nombre||'').split(' ')[0]}, tu contraseña temporal para SE LLAMA A GANO en vivo es: ${j.clave}\nEntra en ${location.origin}/envivo.html#cuenta con tu WhatsApp o correo y cámbiala por una tuya en "Mi perfil".`;
+          modal(`<h3>Contraseña temporal</h3><p class="muted" style="margin:0">Para <b>${esc(j.nombre)}</b></p><div class="clave-tmp">${esc(j.clave)}</div><p class="small muted">Entra con su WhatsApp <b>${esc(j.tel)}</b>${j.correo?' o su correo <b>'+esc(j.correo)+'</b>':''}. Al entrar se le pide cambiarla.</p><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cerrar</button><a class="btn ok" target="_blank" rel="noopener" href="https://wa.me/${waNum(j.tel)}?text=${encodeURIComponent(msg)}">Mandar por WhatsApp</a></div>`);
+          S.ctas = null; cargarCuentas(); }catch(e){ toast(e.message); } }); break; }
+    case 'cta-borrar': { const u = S.ctas && S.ctas.cuentas.find(k=>k.id===t.dataset.id); confirmar('Borrar cuenta', `Se borra la cuenta de <b>${esc(u?u.nombre:'')}</b>. Sus boletos ya entregados siguen sirviendo. No se puede deshacer.`, 'Borrar cuenta', async () => { try{ await vvApi('cuenta-borrar', {id:t.dataset.id}); toast('Cuenta borrada'); S.ctas = null; cargarCuentas(); }catch(e){ toast(e.message); } }, true); break; }
+    case 'ayuda-borrar': try{ await vvApi('ayuda-borrar', {id:t.dataset.id}); S.ctas = null; cargarCuentas(); await vvCargar(); }catch(e){ toast(e.message); } break;
     case 'sol-aprobar': { const so = (S.vv.datos.solicitudes||[]).find(x=>x.id===t.dataset.id); if(!so) break;
       modal(`<h3>Aprobar a ${esc(so.nombre)}</h3><p class="small muted" style="margin:0">Se crea su usuario y contraseña y le aparecen en su página. Confirma que el dinero sí entró.</p><div class="grid g2" style="gap:8px 14px"><label class="f"><span>Monto recibido</span><input type="number" id="sa-m" value="${esc(so.monto||0)}"></label><label class="f"><span>Forma de pago</span><select id="sa-me">${METODOS.map(m=>`<option ${(so.metodo||'').startsWith(m)?'selected':''}>${m}</option>`).join('')}</select></label></div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn ok" data-act="sol-aprobar-ok" data-id="${esc(so.id)}">Aprobar y dar acceso</button></div>`); break; }
     case 'sol-aprobar-ok': { const body = {id:t.dataset.id, monto:(($('#sa-m')||{}).value||''), metodo:(($('#sa-me')||{}).value||'')}; cerrarModal(); const j = await vvAccion('sol-aprobar', body); if(j) toast('Aprobada: usuario ' + j.u + '. Ya le aparece en su página.'); break; }

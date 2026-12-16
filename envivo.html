@@ -631,6 +631,7 @@ function estadoTag(e){
 }
 function accionEvento(e){
   var a = MIS && MIS.accesos ? MIS.accesos[e.id] : null;
+  if(a && a.estado === 'acceso' && !a.clave) return '<div class="est ok"><span class="ic">✅</span><div><b>Tu compra está confirmada</b><p>Tu usuario es <b>'+esc(a.usuario)+'</b>. '+(e.enLinea ? 'Tu contraseña está por llegarte; si no la tienes, pídela a administración.' : 'El día del evento te llega tu contraseña aquí y por WhatsApp.')+'</p></div></div>';
   if(a && a.estado === 'acceso'){
     if(e.enLinea) return '<button class="btn live full" data-ver="'+e.id+'">▶ Ver en vivo ahora</button>';
     return '<div class="est ok"><span class="ic">✅</span><div><b>Ya tienes tu acceso</b><p>El día del evento entras aquí mismo con un toque.</p><div class="cred"><div><small>Usuario</small><b>'+esc(a.usuario)+'</b></div><div><small>Contraseña</small><b>'+esc(a.clave)+'</b></div></div></div></div>';
@@ -780,7 +781,9 @@ function pintarAccesos(){
   el.innerHTML = '<ul class="lista">' + cs.map(function(c){
     var e = evDe(c.evento) || {}, a = MIS.accesos[c.evento] || {};
     var cuerpo = '';
-    if(c.estado === 'acceso' && !c.terminado){
+    if(c.estado === 'acceso' && !c.terminado && !a.clave){
+      cuerpo = '<p class="muted small" style="margin:0">Compra confirmada. Tu contraseña te llega aquí y por WhatsApp el día del evento.</p>';
+    } else if(c.estado === 'acceso' && !c.terminado){
       cuerpo = e.enLinea ? '<button class="btn live" data-ver="'+c.evento+'">▶ Ver en vivo ahora</button>' : '<p class="muted small" style="margin:0">El día del evento aparece aquí el botón para entrar a ver.</p>';
     } else if(c.estado === 'pendiente'){
       cuerpo = '<p class="muted small" style="margin:0">Revisamos tu pago y te damos acceso. No tienes que hacer nada más.</p>' + (a.conImg ? '<p class="small" style="margin:0;color:#7fe0ad">✓ Comprobante recibido</p>' : '<label class="subir" for="ac-img-'+c.evento+'" style="margin:4px 0 0">📷 Subir mi comprobante de pago</label><input type="file" accept="image/*" hidden id="ac-img-'+c.evento+'" data-sol="'+esc(a.solicitud)+'">');
@@ -789,7 +792,7 @@ function pintarAccesos(){
     } else if(c.estado === 'bloqueado'){
       cuerpo = '<p class="small" style="margin:0">'+(a.bloqueoMotivo === 'otro-dispositivo' ? 'Se abrió en otro dispositivo. ' : '')+'Comunícate con administración.</p>';
     }
-    var talon = c.estado === 'acceso' && a.usuario ? '<div class="talon"><span>Usuario <b class="num">'+esc(a.usuario)+'</b></span><span>Contraseña <b>'+esc(a.clave)+'</b></span></div>'
+    var talon = c.estado === 'acceso' && a.usuario ? '<div class="talon"><span>Usuario <b class="num">'+esc(a.usuario)+'</b></span><span>Contraseña '+(a.clave ? '<b>'+esc(a.clave)+'</b>' : '<b style="font-size:1rem;font-family:inherit;letter-spacing:0">el día del evento</b>')+'</span></div>'
       : (c.folio ? '<div class="talon"><span>Folio <b>'+esc(c.folio)+'</b></span>'+(c.monto?'<span>'+money(c.monto)+(c.metodo?' por '+esc(c.metodo):'')+'</span>':'')+'</div>' : '');
     return '<li class="boleto'+(talon?' con-talon':'')+(c.terminado?' viejo':'')+'"><div class="bc"><div class="bt">'+chipEstado(c)+(c.terminado?'<span class="tag">Evento terminado</span>':'')+(e.enLinea && c.estado==='acceso'?'<span class="tag vivo"><span class="latido"></span>En vivo</span>':'')+'</div><h3>'+esc(c.nombre)+'</h3><p class="muted" style="margin:0">'+esc([c.cuando, c.lugar].filter(Boolean).join(', '))+'</p>'+cuerpo+'</div>'+talon+'</li>';
   }).join('') + '</ul>';

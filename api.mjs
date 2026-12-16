@@ -644,7 +644,7 @@ async function vivoAdmin(req, accion) {
         if (b.accion === "bloquear") t.bloqueado = true;
         if (b.accion === "desbloquear") { t.bloqueado = false; t.bloqueoMotivo = ""; }
         if (b.accion === "entregado") t.entregado = b.valor !== false ? Date.now() : 0;
-        if (b.accion === "confirmado") t.confirmado = Date.now();
+        if (b.accion === "confirmado") t.confirmado = b.valor !== false ? Date.now() : 0;
         if (b.accion === "nombre") t.nombre = String(b.nombre || "").slice(0, 80);
         if (b.accion === "pago") {
           if (b.nombre != null) { t.nombre = String(b.nombre).slice(0, 80); t.cliente = t.nombre; }
@@ -754,12 +754,14 @@ async function cuentaMis(req) {
   const c = await cfgVivo(); const u = await cuentaDe(c, b.token);
   if (!u) return J({ ok: false, motivo: "sesion" }, 401);
   const sols = (await solicitudes()).filter(x => x.cuenta === u.id);
-  const bols = (await boletos()).filter(x => x.cuenta === u.id);
+  const todos = await boletos(), mt = claveTel(u.tel);
+  for (const t of todos) if (!t.cuenta && mt && claveTel(t.tel) === mt) { t.cuenta = u.id; await vivo().setJSON(kB(t.u), t); }
+  const bols = todos.filter(x => x.cuenta === u.id);
   const porEvento = {};
   for (const x of sols.sort((a, z) => a.creado - z.creado)) porEvento[x.evento] = { estado: x.estado, folio: x.folio, motivo: x.motivo || "", conImg: !!x.img, solicitud: x.id, monto: x.monto, tipo: x.tipo || "" };
-  for (const t of bols) porEvento[t.evento] = { ...(porEvento[t.evento] || {}), estado: t.bloqueado ? "bloqueado" : "acceso", usuario: t.u, clave: t.p, bloqueoMotivo: t.bloqueoMotivo || "" };
+  for (const t of bols) porEvento[t.evento] = { ...(porEvento[t.evento] || {}), estado: t.bloqueado ? "bloqueado" : "acceso", usuario: t.u, clave: t.entregado ? t.p : "", espera: !t.entregado, bloqueoMotivo: t.bloqueoMotivo || "", monto: (porEvento[t.evento] || {}).monto || t.monto || 0, metodo: t.metodo || "", fechaB: t.creado || 0 };
   const evs = Object.fromEntries((c.eventos || []).map(e => [e.id, e]));
-  const compras = Object.entries(porEvento).map(([id, a]) => { const e = evs[id] || {}; const sol = sols.filter(x => x.evento === id).pop() || {}; return { evento: id, nombre: e.nombre || "Evento", cuando: cuandoDe(e), lugar: e.lugar || "", terminado: !!e.terminado || !evs[id], estado: a.estado, monto: a.monto || sol.monto || 0, tipo: a.tipo || "", metodo: sol.metodo || "", folio: a.folio || "", fecha: sol.creado || 0, usuario: a.usuario || "" }; }).sort((a, z) => (z.fecha || 0) - (a.fecha || 0));
+  const compras = Object.entries(porEvento).map(([id, a]) => { const e = evs[id] || {}; const sol = sols.filter(x => x.evento === id).pop() || {}; return { evento: id, nombre: e.nombre || "Evento", cuando: cuandoDe(e), lugar: e.lugar || "", terminado: !!e.terminado || !evs[id], estado: a.estado, monto: a.monto || sol.monto || 0, tipo: a.tipo || "", metodo: sol.metodo || a.metodo || "", folio: a.folio || "", fecha: sol.creado || a.fechaB || 0, usuario: a.usuario || "", espera: !!a.espera }; }).sort((a, z) => (z.fecha || 0) - (a.fecha || 0));
   return J({ ok: true, perfil: perfil(u), accesos: porEvento, compras });
 }
 
@@ -874,6 +876,7 @@ async function vivoSolicitar(req, context) {
   if (cta) Object.assign(b, { nombre: cta.nombre, edad: cta.edad, tel: cta.tel, correo: cta.correo, ciudad: cta.ciudad, estado: cta.estado, pais: cta.pais });
   const evS = c.eventos.find(e => e.id === (b.evento || c.actualId));
   if (!evS || evS.terminado || evS.enVenta === false) return J({ ok: false, mensaje: "La venta de entradas para este evento no está abierta." }, 403);
+  if (cta) { const yb = (await boletos()).find(x => x.evento === evS.id && !x.bloqueado && (x.cuenta === cta.id || (claveTel(x.tel) && claveTel(x.tel) === claveTel(cta.tel)))); if (yb) return J({ ok: false, mensaje: "Ya tienes acceso a este evento. Míralo en Mis accesos." }, 409); }
   if (cta) { const ya = (await solicitudes()).find(x => x.cuenta === cta.id && x.evento === evS.id && x.estado !== "rechazado"); if (ya) return J({ ok: false, mensaje: ya.estado === "aprobado" ? "Ya tienes acceso a este evento." : "Ya tienes una solicitud en revisión para este evento." }, 409); }
   const pr = precioDe(evS);
   const s = k => String(b[k] ?? "").trim();

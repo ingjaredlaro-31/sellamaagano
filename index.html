@@ -45,6 +45,15 @@
 .switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:700}
 .switch input{width:22px;height:22px}
 
+.derby-bar .db-volver{flex:none}
+.derby-entrar{display:block;margin-top:10px;font-weight:700;color:var(--gold-2)}
+.db-tabs{flex:1 0 100%;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px;margin:2px -2px -2px}
+.db-tabs::-webkit-scrollbar{display:none}
+.db-tab{appearance:none;font:inherit;flex:none;display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:11px;border:1px solid var(--line);background:var(--surface);color:inherit;font-weight:700;cursor:pointer;min-height:42px}
+.db-tab svg{width:18px;height:18px;opacity:.8}
+.db-tab[aria-current]{background:var(--gold-2);border-color:transparent;color:#1b1404}
+.db-tab[aria-current] svg{opacity:1}
+@media (max-width:640px){.db-tabs{display:grid;grid-template-columns:repeat(3,1fr);overflow:visible}.db-tab{justify-content:center;padding:8px 6px;gap:5px;font-size:.92rem}}
 .derby-bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border-radius:14px;border:1px solid color-mix(in srgb,var(--gold-2) 50%,transparent);background:linear-gradient(90deg,color-mix(in srgb,var(--lado-a) 14%,var(--surface)),var(--surface) 40%,var(--surface) 60%,color-mix(in srgb,var(--lado-b) 14%,var(--surface)))}
 .derby-bar .db-ic{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--gold-2);color:#1b1404;flex:none}.derby-bar .db-ic svg{width:22px;height:22px}
 .derby-bar .db-t{display:flex;flex-direction:column;min-width:0;flex:1}
@@ -13568,6 +13577,7 @@ const OZ = 28.349523125;
 const hoy = () => new Date().toISOString().slice(0,10);
 
 const ICON = {
+  usuarios:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.4-3.8 4.4-6 8-6s6.6 2.2 8 6"/><path d="m17 3.5 1.2 1.2 2.3-2.3"/></svg>',
   atras:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   envivo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/></svg>',
   derbis:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>',
@@ -13652,7 +13662,10 @@ const S = {
   pick:null, sel:new Set(), reloj:null, peleaSel:null, ronda:'todas', abiertos:{}, db:null, remotePending:false,
   rol:null, puedeEscribir:null, ajListos:false, fondos:{a:'',b:''}, hq:'', histSel:null, modoPantalla:false, agenda:{eventos:[]}, agFiltro:'proximos', agMes:'', agDia:''
 };
-const VISTAS = [['derbis','Derbis'],['agenda','Agenda'],['partidos','Partidos'],['cotejo','Cotejo'],['peleas','Peleas'],['tabla','Tabla'],['caja','Caja'],['historial','Historial'],['redes','Redes'],['pantallacfg','Pantalla'],['envivo','En vivo'],['ajustes','Ajustes']];
+const VISTAS = [['derbis','Derbis'],['agenda','Agenda'],['partidos','Partidos'],['cotejo','Cotejo'],['peleas','Peleas'],['tabla','Tabla'],['caja','Caja'],['historial','Historial'],['redes','Redes'],['pantallacfg','Pantalla'],['envivo','En vivo'],['usuarios','Usuarios'],['ajustes','Ajustes'],['reglas','Reglas del derby']];
+const DV = ['partidos','cotejo','peleas','tabla','caja','reglas'];
+const DV_NOM = {partidos:'Partidos', cotejo:'Cotejo', peleas:'Peleas', tabla:'Tabla', caja:'Caja', reglas:'Reglas'};
+const TOP = VISTAS.filter(([k])=>!DV.includes(k));
 // ¿Esta copia puede usar la nube? (la versión descargada para usar sin internet nunca)
 const PUEDE_NUBE = !!window.__RED__ || !!window.__NUBE__ || (!window.__OFFLINE__ && !!(window.claude && typeof window.claude.use==='function'));
 
@@ -14150,14 +14163,16 @@ function renderNow(){
   else if(S.vista==='ajustes') html = vAjustes();
   else if(S.vista==='agenda') html = vAgenda();
   else if(S.vista==='envivo') html = vEnVivo();
+  else if(S.vista==='usuarios') html = vUsuarios();
   else if(S.vista==='pantallacfg') html = vPantallaCfg();
   else if(!d) html = sinDerby();
   else if(S.vista==='historial') html = vHistorial();
   else if(S.vista==='caja' && d) html = vCaja(d);
   else if(S.vista==='redes' && d) html = vRedes(d);
+  else if(S.vista==='reglas' && d) html = vConfigDerby(d);
   else html = ({partidos:vPartidos, cotejo:vCotejo, peleas:vPeleas, tabla:vTabla}[S.vista] || vDerbis)(d);
   if(esAdmin() && !pt && d && !d.stub && S.vista==='peleas' && d.peleas.length) html = html + tarjetaAvisos(d);
-  if(esAdmin() && !pt && d && !d.stub && ['partidos','cotejo','peleas','tabla','caja','redes'].includes(S.vista)) html = barraDerby(d) + guiaDerby(d) + (S.vista==='cotejo' ? bloqueOficial(d, true) : (S.vista!=='partidos' || !cotejoBloqueado(d) ? '' : `<div class="card" style="border-color:var(--gold-2)"><p class="small" style="margin:0">🔒 <b>El cotejo de este derby está publicado.</b> Los pesos y anillos de los gallos que ya pelean no se pueden cambiar sin dar un motivo. Ve a <b>Cotejo → Corregir con motivo</b>.</p></div>`)) + html;
+  if(esAdmin() && !pt && d && !d.stub && [...DV,'redes'].includes(S.vista)) html = barraDerby(d) + guiaDerby(d) + (S.vista==='cotejo' ? bloqueOficial(d, true) : (S.vista!=='partidos' || !cotejoBloqueado(d) ? '' : `<div class="card" style="border-color:var(--gold-2)"><p class="small" style="margin:0">🔒 <b>El cotejo de este derby está publicado.</b> Los pesos y anillos de los gallos que ya pelean no se pueden cambiar sin dar un motivo. Ve a <b>Cotejo → Corregir con motivo</b>.</p></div>`)) + html;
   if(!pt) html = barraNav() + html;
   app.innerHTML = html + (pt ? '' : pieApp());
   if(S.rol && S.rol.tipo==='partido' && !TOUR && !S.tourPend && !lsGet('sla-tour-partido') && app.querySelector('.mi')){ S.tourPend = true; setTimeout(()=>{ if(!TOUR && document.querySelector('.mi')) tourPartido(); }, 900); }
@@ -14175,9 +14190,9 @@ function renderNow(){
 function renderTabs(){
   $('#tabs').hidden = !esAdmin();
   if(!esAdmin()){ $('#tabs').innerHTML = ''; return; }
-  const PRIM = ['partidos','cotejo','peleas','tabla'];
-  $('#tabs').innerHTML = VISTAS.map(([k,t])=>`<button class="tab ${PRIM.includes(k)?'':'m-oculta'}" data-act="vista" data-v="${k}" ${S.vista===k?'aria-current="page"':''}>${ICON[k]}<span>${t}</span></button>`).join('')
-    + `<button class="tab solo-movil" data-act="mas" ${!PRIM.includes(S.vista)?'aria-current="page"':''}>${ICON.mas}<span>Más</span></button>`;
+  const PRIM = ['derbis','envivo','usuarios'], act = DV.includes(S.vista) ? 'derbis' : S.vista;
+  $('#tabs').innerHTML = TOP.map(([k,t])=>`<button class="tab ${PRIM.includes(k)?'':'m-oculta'}" data-act="vista" data-v="${k==='derbis' && DV.includes(S.vista) ? 'derbis' : k}" ${act===k?'aria-current="page"':''}>${ICON[k]}<span>${t}</span></button>`).join('')
+    + `<button class="tab solo-movil" data-act="mas" ${!PRIM.includes(act)?'aria-current="page"':''}>${ICON.mas}<span>Más</span></button>`;
 }
 function sinDerby(){
   return `<div class="card empty">${emblema()}<h2>Primero elige un derby</h2><p>Crea un derby nuevo o abre uno existente en la sección Derbis para registrar partidos, hacer el cotejo y llevar las peleas.</p><button class="btn pri" data-act="vista" data-v="derbis">Ir a Derbis</button></div>`;
@@ -14187,7 +14202,7 @@ function sinDerby(){
 function vDerbis(){
   const lista = Object.values(S.derbis).sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'') || (b.actualizado-a.actualizado));
   const d = cur();
-  let h = `<div class="head"><div><div class="eyebrow">${esc(S.ajustes.palenque)}</div><h2>Derbis</h2><p>Elige el derby con el que vas a trabajar o crea uno nuevo.</p></div>
+  let h = `<div class="head"><div><div class="eyebrow">${esc(S.ajustes.palenque)}</div><h2>Derbis</h2><p>Toca un derby para entrar: adentro están sus partidos, cotejo, peleas, tabla, caja y reglas.</p></div>
     <div class="row"><button class="btn" data-act="ejemplo">${ICON.gallo} Crear derby de ejemplo</button><button class="btn pri" data-act="nuevo-derby">${ICON.plus} Nuevo derby</button></div></div>` + avisoAgenda();
   if(!lista.length){
     h += `<div class="card empty">${emblema()}<h2>Aún no hay derbis</h2><p>Crea tu primer derby. Define cuántos gallos lleva cada partido, la tolerancia de peso y los premios; luego registra partidos y haz el cotejo en segundos.</p><div class="row" style="justify-content:center"><button class="btn pri lg" data-act="nuevo-derby">${ICON.plus} Nuevo derby</button><button class="btn lg" data-act="ejemplo">Ver un ejemplo</button></div></div>`;
@@ -14203,9 +14218,9 @@ function vDerbis(){
       <div class="small muted">${x.partidos.length} partidos · ${ng} gallos · ${x.gallosPorPartido} por partido${x.lugar? ' · '+esc(x.lugar):''}</div>
       <div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
       <div class="small muted num">${x.peleas.length ? `${hechas} de ${x.peleas.length} peleas jugadas` : 'Sin cotejo'}</div>
+      <span class="derby-entrar">Entrar al derby ›</span>
     </button>`;
   }).join('') + `</div>`;
-  if(d) h += vConfigDerby(d);
   return h;
 }
 function vConfigDerby(d){
@@ -16293,9 +16308,11 @@ async function pdfActa(d){
 /* ---------- barra del derby actual ---------- */
 function barraDerby(d){
   const lista = Object.values(S.derbis).filter(x=>!x.stub && !x.hist).sort((x,y)=>(y.fecha||'').localeCompare(x.fecha||''));
-  return `<div class="derby-bar"><div class="db-ic">${ICON.derbis}</div><div class="db-t"><span>Derby actual</span><b>${esc(d.nombre)}</b><small>${esc(fFecha(d.fecha))}${d.lugar?' · '+esc(d.lugar):''} · ${d.partidos.length} partidos${d.cotejoPub?' · 🔒 cotejo publicado':''}</small></div>
-    <label class="db-sel"><span class="sr">Cambiar derby</span><select id="db-cambiar" data-act-change="cambiar-derby">${lista.map(x=>`<option value="${esc(x.id)}" ${x.id===d.id?'selected':''}>${esc(x.nombre)} · ${esc(fFecha(x.fecha))}</option>`).join('')}</select></label>
-    <button class="btn sm" data-act="vista" data-v="derbis">Ver todos</button></div>`;
+  const ic = {partidos:ICON.partidos, cotejo:ICON.cotejo, peleas:ICON.peleas, tabla:ICON.tabla, caja:ICON.caja, reglas:ICON.ajustes};
+  const hechas = d.peleas.filter(p=>p.res).length;
+  return `<div class="derby-bar"><button class="btn sm ghost db-volver" data-act="vista" data-v="derbis" title="Ver todos los derbis">‹ Derbis</button><div class="db-ic">${ICON.derbis}</div><div class="db-t"><b>${esc(d.nombre)}</b><small>${esc(fFecha(d.fecha))}${d.lugar?' · '+esc(d.lugar):''} · ${d.partidos.length} partidos${d.peleas.length?' · '+hechas+' de '+d.peleas.length+' peleas':''}${d.cotejoPub?' · 🔒 cotejo publicado':''}</small></div>
+    ${lista.length>1?`<label class="db-sel"><span class="sr">Cambiar de derby</span><select id="db-cambiar" data-act-change="cambiar-derby">${lista.map(x=>`<option value="${esc(x.id)}" ${x.id===d.id?'selected':''}>${esc(x.nombre)} · ${esc(fFecha(x.fecha))}</option>`).join('')}</select></label>`:''}
+    <nav class="db-tabs" aria-label="Secciones del derby">${DV.map(k=>`<button class="db-tab" data-act="vista" data-v="${k}" ${S.vista===k?'aria-current="page"':''}>${ic[k]||''}<span>${DV_NOM[k]}</span></button>`).join('')}</nav></div>`;
 }
 
 /* ---------- patrocinadores ---------- */
@@ -16493,29 +16510,45 @@ async function pdfVentas(x){
 }
 
 /* ============================== solicitudes de compra (desde la página) ============================== */
-function tarjetaCuentas(x){
-  if(!S.ctas && !S.ctasCargando) cargarCuentas();
-  const c = S.ctas, ay = c ? c.ayudas : [], n = x.nAyudas || (ay||[]).length;
+function vUsuarios(){
+  if(!EN_NUBE) return `<div class="card empty">${emblema()}<h2>Usuarios</h2><p>Esta sección funciona en la versión en línea de la app.</p></div>`;
+  if((!S.ctas || Date.now() - (S.ctas.t||0) > 60000) && !S.ctasCargando) cargarCuentas();
+  const c = S.ctas, ay = c ? c.ayudas : [], F = S.ctaFiltro || 'todos';
   const ini = t => String(t||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
   const est = e => e==='acceso'||e==='aprobado' ? 'ok' : e==='pendiente' ? 'warn' : 'bad';
   const nomE = {acceso:'con acceso', aprobado:'con acceso', pendiente:'en revisión', rechazado:'rechazada', bloqueado:'eliminado'};
+  const compro = u => u.compras.some(k=>k.estado==='acceso'||k.estado==='aprobado');
+  const todas = c && !c.error ? c.cuentas : [];
+  const n = { todos: todas.length, compraron: todas.filter(compro).length, sin: todas.filter(u=>!compro(u)).length, revision: todas.filter(u=>u.compras.some(k=>k.estado==='pendiente')).length };
+  const total = todas.reduce((s2,u)=>s2+(u.pagado||0),0);
+  const lista = todas.filter(u => F==='compraron' ? compro(u) : F==='sin' ? !compro(u) : F==='revision' ? u.compras.some(k=>k.estado==='pendiente') : true);
   const fila = u => `<div class="cta-it" data-q="${esc([u.nombre,u.tel,u.correo,u.ciudad,u.estado,u.pais].join(' ').toLowerCase())}"><span class="cta-av">${u.foto?`<img src="${esc(u.foto)}" alt="">`:esc(ini(u.nombre))}</span>
-    <div style="min-width:0"><b>${esc(u.nombre)}</b> <span class="small muted">· ${esc(u.edad)} años${u.temporal?' · <span class="chip warn">clave temporal</span>':''}</span>
+    <div style="min-width:0"><b>${esc(u.nombre)}</b> <span class="small muted">· ${esc(u.edad)} años</span> ${compro(u)?'<span class="chip ok">Compró</span>':'<span class="chip">Sin compra</span>'}${u.temporal?' <span class="chip warn">Clave temporal</span>':''}
       <div class="small">📱 ${esc(u.tel)}${u.correo?' · ✉️ '+esc(u.correo):''}</div>
       <div class="small muted">📍 ${esc([u.ciudad,u.estado,u.pais].filter(Boolean).join(', ')||'—')}${u.geo?' · entró desde '+esc(u.geo):''}</div>
       <div class="small muted">Se registró ${esc(new Date(u.creado).toLocaleDateString('es-MX',{day:'numeric',month:'short',year:'numeric'}))} · último ingreso ${esc(vvHace(u.ultimo))} · ${u.ingresos} ${u.ingresos===1?'vez':'veces'}${u.enterado?' · se enteró por '+esc(u.enterado):''}</div>
-      <div class="compras">${u.compras.length?u.compras.map(k=>`<span class="chip ${est(k.estado)}">${esc(k.nombreEv)} · ${money(k.monto)} · ${nomE[k.estado]||esc(k.estado)}${k.usuario?' · '+esc(k.usuario):''}</span>`).join(''):'<span class="chip">Sin compras</span>'}${u.pagado?`<span class="chip ok">Total pagado ${money(u.pagado)}</span>`:''}</div></div>
+      <div class="compras">${u.compras.length?u.compras.map(k=>`<span class="chip ${est(k.estado)}">${esc(k.nombreEv)} · ${money(k.monto)} · ${nomE[k.estado]||esc(k.estado)}${k.usuario?' · '+esc(k.usuario):''}</span>`).join(''):''}${u.pagado?`<span class="chip ok">Total ${money(u.pagado)}</span>`:''}</div></div>
     <div class="cta-a"><button class="btn sm" data-act="cta-clave" data-id="${esc(u.id)}">🔑 Contraseña nueva</button><a class="btn sm" href="https://wa.me/${waNum(u.tel)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn sm danger" data-act="cta-borrar" data-id="${esc(u.id)}">Borrar</button></div></div>`;
   const filaAy = a => { const u = c && c.cuentas.find(k=>k.id===a.cuenta); return `<div class="sol-it pendiente"><div class="sol-t"><b>${esc(a.nombre||a.usuario)}</b> <span class="small muted">· ${esc(vvHace(a.creado))}</span>
-      <div class="small">Cuenta que dice: <b>${esc(a.usuario)}</b> ${u?`<span class="chip ok">Sí existe: ${esc(u.nombre)}</span>`:'<span class="chip bad">No hay cuenta con ese dato</span>'}</div>
+      <div class="small">Escribió: <b>${esc(a.usuario)}</b> ${u?`<span class="chip ok">Sí existe: ${esc(u.nombre)}</span>`:'<span class="chip bad">No hay cuenta con ese dato</span>'}</div>
       <div class="small muted">${a.contacto?'📱 contactar al '+esc(a.contacto)+' · ':''}${a.geo?'desde '+esc(a.geo):''}</div></div>
     <div class="sol-a">${u?`<button class="btn sm ok" data-act="cta-clave" data-id="${esc(u.id)}">🔑 Darle contraseña nueva</button>`:''}${a.contacto||u?`<a class="btn sm" href="https://wa.me/${waNum(a.contacto||u.tel)}" target="_blank" rel="noopener">WhatsApp</a>`:''}<button class="btn sm" data-act="ayuda-borrar" data-id="${esc(a.id)}">Descartar</button></div></div>`; };
-  return `<div class="card" style="margin-top:16px"><div class="sec-h"><span class="sec-ic">👥</span><h3>Cuentas de clientes</h3><span class="chip" style="margin-left:auto">${c?c.cuentas.length:'…'} cuentas</span>${n?`<span class="chip warn">${n} piden ayuda</span>`:''}<button class="btn sm ghost" data-act="cta-act">Actualizar</button></div>
-    <p class="small muted" style="margin:0 0 10px">Aquí ves quién se registró, sus datos y lo que ha comprado. Las contraseñas van <b>cifradas</b>: nadie puede verlas, ni tú. Si un cliente la olvida, dale <b>Contraseña nueva</b> y mándasela por WhatsApp; al entrar, la página le pide cambiarla. También pueden recuperarla solos con su <b>código de recuperación</b>.</p>
-    ${ay&&ay.length?`<h4 style="margin:6px 0 8px">Piden recuperar su cuenta</h4>${ay.map(filaAy).join('')}<h4 style="margin:14px 0 8px">Todas las cuentas</h4>`:''}
-    ${!c ? '<p class="muted small">Cargando cuentas…</p>' : c.error ? `<p class="small" style="color:var(--bad)">${esc(c.error)}</p>` : c.cuentas.length ? `<input type="search" id="cta-q" placeholder="Buscar por nombre, WhatsApp, correo o ciudad" style="width:100%;margin:0 0 10px">${c.cuentas.map(fila).join('')}` : '<p class="muted small" style="margin:0">Todavía nadie crea su cuenta.</p>'}</div>`;
+  const chipF = (k, t, v) => `<button class="btn sm ${F===k?'pri':'ghost'}" data-act="cta-filtro" data-f="${k}">${t} <b>${v}</b></button>`;
+  return `<div class="card"><div class="sec-h"><span class="sec-ic">${ICON.usuarios}</span><h3>Usuarios</h3><span class="sp"></span><button class="btn sm ghost" data-act="cta-csv" ${todas.length?'':'disabled'}>${ICON.dl} Descargar lista</button><button class="btn sm" data-act="cta-act">⟳ Actualizar</button></div>
+    <p class="small muted" style="margin:0 0 14px">Las personas que crearon su cuenta en la página de En vivo: sus datos, si compraron y qué. Las contraseñas van <b>cifradas</b> y nadie puede verlas; si alguien la olvida, dale <b>Contraseña nueva</b>.</p>
+    <div class="stats">
+      <div class="stat"><b>${c?n.todos:'…'}</b><span>Cuentas</span></div>
+      <div class="stat"><b style="color:var(--ok)">${c?n.compraron:'…'}</b><span>Compraron acceso</span></div>
+      <div class="stat"><b>${c?n.sin:'…'}</b><span>Sin comprar</span></div>
+      <div class="stat"><b>${c?money(total):'…'}</b><span>Total pagado</span></div>
+    </div></div>
+    ${ay&&ay.length?`<div class="card" style="margin-top:16px;border-color:var(--gold-2)"><div class="sec-h"><span class="sec-ic">🔑</span><h3>Piden recuperar su cuenta</h3><span class="chip warn" style="margin-left:auto">${ay.length}</span></div>${ay.map(filaAy).join('')}</div>`:''}
+    <div class="card" style="margin-top:16px">
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">${chipF('todos','Todos',n.todos)}${chipF('compraron','Compraron',n.compraron)}${chipF('sin','Sin comprar',n.sin)}${n.revision?chipF('revision','Pago en revisión',n.revision):''}</div>
+      ${!c ? '<p class="muted small">Cargando usuarios…</p>' : c.error ? `<p class="small" style="color:var(--bad)">${esc(c.error)}</p>` : todas.length ? `<input type="search" id="cta-q" placeholder="Buscar por nombre, WhatsApp, correo o ciudad" style="width:100%;margin:0 0 10px">${lista.length ? lista.map(fila).join('') : '<p class="muted small" style="margin:0">Nadie en este filtro.</p>'}` : `<div class="empty" style="padding:20px 0"><h3>Todavía nadie crea su cuenta</h3><p class="muted">Comparte la página de En vivo: <b>${esc(VV_URL())}</b></p></div>`}
+    </div>`;
 }
-async function cargarCuentas(){ S.ctasCargando = true; try{ const j = await vvApi('cuentas', {}); S.ctas = {cuentas: j.cuentas||[], ayudas: j.ayudas||[]}; }catch(e){ S.ctas = {cuentas:[], ayudas:[], error: e.message}; } S.ctasCargando = false; if(S.vista==='envivo') render(); }
+async function cargarCuentas(){ S.ctasCargando = true; try{ const j = await vvApi('cuentas', {}); S.ctas = {cuentas: j.cuentas||[], ayudas: j.ayudas||[], t: Date.now()}; }catch(e){ S.ctas = {cuentas:[], ayudas:[], error: e.message, t: Date.now()}; } S.ctasCargando = false; if(S.vista==='envivo' || S.vista==='usuarios') render(); }
 document.addEventListener('input', e => { if(e.target.id !== 'cta-q') return; const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('.cta-it').forEach(r => r.hidden = q && !r.dataset.q.includes(q)); });
 function tarjetaSolicitudes(x){
   const todas = (x.solicitudes||[]);
@@ -16643,7 +16676,6 @@ function vEnVivo(){
   const lista = (x.boletos||[]).slice().sort((a,b)=>((ev&&b.evento===ev.id)-(ev&&a.evento===ev.id)) || (b.ultima||0)-(a.ultima||0) || (b.creado||0)-(a.creado||0));
   const viejos = lista.filter(b=>!ev || b.evento!==ev.id).length;
   h += tarjetaSolicitudes(x);
-  h += tarjetaCuentas(x);
   h += tarjetaMapa(x);
   h += tarjetaVentas(x);
   h += `<div class="card" style="margin-top:16px"><div class="sec-h"><span class="sec-ic">${ICON.partidos}</span><h3>Boletos y quién está viendo</h3>${viejos?`<button class="btn ghost sm" style="margin-left:auto;white-space:normal" data-act="vv-limpiar">Borrar ${viejos} de eventos pasados</button>`:''}</div>
@@ -16786,13 +16818,17 @@ document.addEventListener('click', async e=>{
       modal(`<h3>Falta mandar acceso (${l.length})</h3><p class="small muted" style="margin:0">El día del evento, mándale a cada uno su usuario y contraseña.</p><div class="tw"><table><tbody>${l.map(b=>`<tr><td><b class="num">${esc(b.u)}</b>${b.nombre?`<div class="small muted">${esc(b.nombre)}${b.tel?' · '+esc(b.tel):''}</div>`:''}</td><td class="r"><button class="btn sm ok" data-act="vv-enviar" data-tipo="acceso" data-u="${esc(b.u)}">🔑 Mandar acceso</button></td></tr>`).join('')}</tbody></table></div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Listo</button></div>`); break; }
     case 'sol-ver': verEvidencia(t.dataset.id); break;
     case 'tour-partido': tourPartido(); break;
+    case 'cta-filtro': S.ctaFiltro = t.dataset.f; render(); break;
+    case 'cta-csv': { const l = (S.ctas&&S.ctas.cuentas)||[]; const q = v => '"' + String(v==null?'':v).replace(/"/g,'""') + '"';
+      const filas = [['Nombre','Edad','WhatsApp','Correo','Ciudad','Estado','País','Se enteró por','Registro','Último ingreso','Compras','Total pagado']].concat(l.map(u=>[u.nombre,u.edad,u.tel,u.correo,u.ciudad,u.estado,u.pais,u.enterado,new Date(u.creado).toLocaleString('es-MX'),new Date(u.ultimo).toLocaleString('es-MX'),u.compras.map(k=>k.nombreEv+' ('+(k.estado)+')').join('; '),u.pagado||0]));
+      const blob = new Blob(['\ufeff' + filas.map(f=>f.map(q).join(',')).join('\n')], {type:'text/csv;charset=utf-8'}); const aa = document.createElement('a'); aa.href = URL.createObjectURL(blob); aa.download = 'usuarios-envivo.csv'; document.body.appendChild(aa); aa.click(); aa.remove(); toast('Lista descargada'); break; }
     case 'cta-act': S.ctas = null; cargarCuentas(); toast('Actualizando cuentas…'); break;
     case 'cta-clave': { const u = S.ctas && S.ctas.cuentas.find(k=>k.id===t.dataset.id); confirmar('Contraseña nueva', `Se le pondrá una contraseña temporal a <b>${esc(u?u.nombre:'este cliente')}</b>. La anterior deja de servir.`, 'Generar contraseña', async () => {
         try{ const j = await vvApi('cuenta-clave', {id:t.dataset.id}); const msg = `Hola ${String(j.nombre||'').split(' ')[0]}, tu contraseña temporal para SE LLAMA A GANO en vivo es: ${j.clave}\nEntra en ${location.origin}/envivo.html#cuenta con tu WhatsApp o correo y cámbiala por una tuya en "Mi perfil".`;
           modal(`<h3>Contraseña temporal</h3><p class="muted" style="margin:0">Para <b>${esc(j.nombre)}</b></p><div class="clave-tmp">${esc(j.clave)}</div><p class="small muted">Entra con su WhatsApp <b>${esc(j.tel)}</b>${j.correo?' o su correo <b>'+esc(j.correo)+'</b>':''}. Al entrar se le pide cambiarla.</p><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cerrar</button><a class="btn ok" target="_blank" rel="noopener" href="https://wa.me/${waNum(j.tel)}?text=${encodeURIComponent(msg)}">Mandar por WhatsApp</a></div>`);
           S.ctas = null; cargarCuentas(); }catch(e){ toast(e.message); } }); break; }
     case 'cta-borrar': { const u = S.ctas && S.ctas.cuentas.find(k=>k.id===t.dataset.id); confirmar('Borrar cuenta', `Se borra la cuenta de <b>${esc(u?u.nombre:'')}</b>. Sus boletos ya entregados siguen sirviendo. No se puede deshacer.`, 'Borrar cuenta', async () => { try{ await vvApi('cuenta-borrar', {id:t.dataset.id}); toast('Cuenta borrada'); S.ctas = null; cargarCuentas(); }catch(e){ toast(e.message); } }, true); break; }
-    case 'ayuda-borrar': try{ await vvApi('ayuda-borrar', {id:t.dataset.id}); S.ctas = null; cargarCuentas(); await vvCargar(); }catch(e){ toast(e.message); } break;
+    case 'ayuda-borrar': try{ await vvApi('ayuda-borrar', {id:t.dataset.id}); S.ctas = null; cargarCuentas(); }catch(e){ toast(e.message); } break;
     case 'sol-aprobar': { const so = (S.vv.datos.solicitudes||[]).find(x=>x.id===t.dataset.id); if(!so) break;
       modal(`<h3>Aprobar a ${esc(so.nombre)}</h3><p class="small muted" style="margin:0">Se crea su usuario y contraseña y le aparecen en su página. Confirma que el dinero sí entró.</p><div class="grid g2" style="gap:8px 14px"><label class="f"><span>Monto recibido</span><input type="number" id="sa-m" value="${esc(so.monto||0)}"></label><label class="f"><span>Forma de pago</span><select id="sa-me">${METODOS.map(m=>`<option ${(so.metodo||'').startsWith(m)?'selected':''}>${m}</option>`).join('')}</select></label></div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn ok" data-act="sol-aprobar-ok" data-id="${esc(so.id)}">Aprobar y dar acceso</button></div>`); break; }
     case 'sol-aprobar-ok': { const body = {id:t.dataset.id, monto:(($('#sa-m')||{}).value||''), metodo:(($('#sa-me')||{}).value||'')}; cerrarModal(); const j = await vvAccion('sol-aprobar', body); if(j) toast('Aprobada: usuario ' + j.u + '. Ya le aparece en su página.'); break; }
@@ -16826,9 +16862,9 @@ document.addEventListener('click', async e=>{
       break; }
     case 'confirm-ok': { const cb = confirmCb; cerrarModal(); if(cb) cb(); break; }
     case 'copiar': { const ta=$('#copy-area'); try{ await navigator.clipboard.writeText(ta.value); toast('Copiado'); }catch{ ta.select(); toast('Selecciona y copia el texto'); } break; }
-    case 'nuevo-derby': { const n = DERBY_DEF(); const prev = d; if(prev){ ['gallosPorPartido','modo','tolerancia','puntos','desempate','inscripcion','casa','premios','lugar'].forEach(k=>n[k]=clone(prev[k])); } n.nombre = 'Derby ' + fFecha(n.fecha); S.actual = n.id; guardarDerby(n); guardarLocal(); toast('Derby creado. Ajusta sus reglas abajo.'); break; }
-    case 'ejemplo': { const n = derbyEjemplo(); S.actual = n.id; guardarDerby(n); guardarLocal(); toast('Derby de ejemplo creado'); break; }
-    case 'abrir-derby': S.actual = t.dataset.id; S.peleaSel=null; S.pick=null; S.sel.clear(); S.ronda='todas'; guardarLocal(); render(); break;
+    case 'nuevo-derby': { const n = DERBY_DEF(); const prev = d; if(prev){ ['gallosPorPartido','modo','tolerancia','puntos','desempate','inscripcion','casa','premios','lugar'].forEach(k=>n[k]=clone(prev[k])); } n.nombre = 'Derby ' + fFecha(n.fecha); S.actual = n.id; guardarDerby(n); guardarLocal(); toast('Derby creado. Ajusta sus reglas.'); irVista('reglas'); break; }
+    case 'ejemplo': { const n = derbyEjemplo(); S.actual = n.id; guardarDerby(n); guardarLocal(); toast('Derby de ejemplo creado'); irVista('partidos'); break; }
+    case 'abrir-derby': S.actual = t.dataset.id; S.peleaSel=null; S.pick=null; S.sel.clear(); S.ronda='todas'; guardarLocal(); irVista('partidos'); break;
     case 'dup-derby': { const n = clone(d); n.id = uid(); n.nombre = d.nombre + ' (copia)'; n.peleas = []; n.cotejadoEn=null; n.semilla=''; n.creado=Date.now();
       n.partidos.forEach(p=>{ const old=p.id; p.id=uid(); n.excepciones = n.excepciones.map(x=>x.map(y=>y===old?p.id:y)); p.gallos.forEach(g=>g.id=uid()); });
       S.actual = n.id; guardarDerby(n); guardarLocal(); toast('Derby duplicado sin peleas'); break; }
@@ -16931,7 +16967,7 @@ document.addEventListener('click', async e=>{
       guardarDerby(d);
       if(p.res){ toast(`Pelea ${p.num}: ${resTxt(p)}`); const sig = ordenPend(d)[0]; if(sig) setTimeout(()=>{ S.peleaSel = sig.id; d.enTurno = sig.id; guardarDerby(d); }, 900); }
       break; }
-    case 'mas': modal(`<h3>Más opciones</h3><div class="mas-grid">${VISTAS.filter(([k])=>!['partidos','cotejo','peleas','tabla'].includes(k)).map(([k,tt])=>`<button class="mas-it" data-act="vista" data-v="${k}">${ICON[k]}<span>${tt}</span></button>`).join('')}
+    case 'mas': modal(`<h3>Más opciones</h3><div class="mas-grid">${TOP.filter(([k])=>!['derbis','envivo','usuarios'].includes(k)).map(([k,tt])=>`<button class="mas-it" data-act="vista" data-v="${k}">${ICON[k]}<span>${tt}</span></button>`).join('')}
         <button class="mas-it" data-act="qr-abrir">${ICON.qr}<span>Buscar gallo</span></button><button class="mas-it" data-act="pantalla-on">${ICON.tv}<span>Pantalla</span></button></div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cerrar</button></div>`); break;
     case 'voz-toggle': VOZ.on = !VOZ.on; vozGuardar(); if(VOZ.on){ VOZ.turno = null; VOZ.visto = Date.now(); decir('Anuncio por voz activado.'); } else { try{ speechSynthesis.cancel(); }catch{} } render(); break;
     case 'voz-elegir': VOZ.voz = t.dataset.n; vozGuardar(); { const el = $('#voces'); if(el) el.innerHTML = listaVoces(); } { const v = vocesEs().find(x=>x.name===VOZ.voz); try{ speechSynthesis.cancel(); }catch{} if(v) hablar('Pelea número uno. Por el lado rojo, Rancho El Mezquite.', v); } break;

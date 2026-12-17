@@ -14729,6 +14729,8 @@ function vPortada(){
   else adm = `<label class="f"><span>Usuario</span><input type="text" id="ad-u" autocomplete="username" autocapitalize="none"></label>
       <label class="f"><span>Contraseña</span><input type="password" id="ad-p" autocomplete="current-password" data-enter="login-admin"></label>
       <p class="err" id="ad-err" role="alert"></p><button class="btn pri lg" data-act="login-admin">Entrar como administrador</button>
+      <p class="small" id="ad-mayus" hidden style="color:var(--bad);margin:6px 0 0">⚠️ Tienes las MAYÚSCULAS activadas. La contraseña distingue mayúsculas y minúsculas.</p>
+      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn ghost sm" data-act="ver-clave" type="button">👁 Mostrar contraseña</button>${EN_API ? '<button class="btn ghost sm" data-act="olvide-nube" type="button">Olvidé mi usuario o contraseña</button>' : ''}</div>
       ${(S.puedeEscribir===true && !EN_API && (window.__OFFLINE__ || S.db || !PUEDE_NUBE)) ? '<button class="btn ghost sm" data-act="olvide">Olvidé mi contraseña</button>' : ''}`;
   const par = derbis.length ? `
       <label class="f"><span>Derby</span><select id="pa-d">${derbis.map(x=>`<option value="${x.id}">${esc(x.nombre)} · ${esc(fFecha(x.fecha))}</option>`).join('')}</select></label>
@@ -16549,6 +16551,7 @@ function vUsuarios(){
     </div>`;
 }
 async function cargarCuentas(){ S.ctasCargando = true; try{ const j = await vvApi('cuentas', {}); S.ctas = {cuentas: j.cuentas||[], ayudas: j.ayudas||[], t: Date.now()}; }catch(e){ S.ctas = {cuentas:[], ayudas:[], error: e.message, t: Date.now()}; } S.ctasCargando = false; if(S.vista==='envivo' || S.vista==='usuarios') render(); }
+document.addEventListener('keyup', e => { if(e.target && e.target.id==='ad-p' && e.getModifierState){ const m = $('#ad-mayus'); if(m) m.hidden = !e.getModifierState('CapsLock'); } });
 document.addEventListener('input', e => { if(e.target.id !== 'cta-q') return; const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('.cta-it').forEach(r => r.hidden = q && !r.dataset.q.includes(q)); });
 function tarjetaSolicitudes(x){
   const todas = (x.solicitudes||[]);
@@ -16932,6 +16935,25 @@ document.addEventListener('click', async e=>{
       if(!u){ er.textContent = 'Escribe un usuario.'; break; } if(p1.length<4){ er.textContent = 'La contraseña debe tener al menos 4 caracteres.'; break; } if(p1!==p2){ er.textContent = 'Las contraseñas no coinciden.'; break; }
       if(EN_API){ S.redClave = u+'|'+p1; lsSet(LS+'-clave', S.redClave); }
       S.ajustes.adminUsuario = u; S.ajustes.adminHash = await hashClave(u+'|'+p1); guardarAjustes(); setRol({tipo:'admin'}); toast('Acceso creado. Bienvenido.'); break; }
+    case 'ver-clave': { const i = $('#ad-p'); if(i){ i.type = i.type==='password' ? 'text' : 'password'; t.textContent = i.type==='password' ? '👁 Mostrar contraseña' : '🙈 Ocultar contraseña'; } break; }
+    case 'olvide-nube': modal(`<h3>Restablecer acceso de administrador</h3>
+      <p class="small muted" style="margin:0 0 10px">Tus derbis, cotejos, ventas y boletos <b>no se tocan</b>. Solo se cambia el usuario y la contraseña para entrar.</p>
+      <ol class="small" style="margin:0 0 12px;padding-left:18px;line-height:1.5"><li>En <b>Netlify</b> → tu sitio → <b>Project configuration → Environment variables</b> → <b>Add a variable</b>.</li><li>Key: <b>ADMIN_RESET</b> · Value: una clave secreta tuya (mínimo 6, ej. <i>Gallo2026#JR</i>). Guárdala.</li><li>Ve a <b>Deploys</b> → <b>Trigger deploy</b> → <b>Deploy site</b> y espera <b>Published</b>.</li><li>Escribe aquí esa misma clave y tu nuevo usuario y contraseña.</li></ol>
+      <label class="f"><span>Clave ADMIN_RESET (la que pusiste en Netlify)</span><input id="rs-c" type="text" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+      <label class="f"><span>Nuevo usuario</span><input id="rs-u" type="text" value="admin" autocapitalize="none" autocomplete="off"></label>
+      <label class="f"><span>Nueva contraseña (mínimo 6)</span><input id="rs-p" type="text" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+      <p class="small muted" style="margin:-6px 0 10px">Se muestra en claro para que no te equivoques. Anótala.</p>
+      <p class="err" id="rs-err" role="alert"></p>
+      <div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn pri" data-act="rs-enviar">Cambiar acceso y entrar</button></div>`); break;
+    case 'rs-enviar': { const c = $('#rs-c').value.trim(), u = $('#rs-u').value.trim().toLowerCase(), p1 = $('#rs-p').value; $('#rs-err').textContent = '';
+      if(!c || u.length < 3 || p1.length < 6){ $('#rs-err').textContent = 'Llena los tres datos. Usuario mínimo 3 letras y contraseña mínimo 6.'; break; }
+      t.disabled = true; let j = {};
+      try{ const r = await fetch('/api/admin/restablecer', {method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body: JSON.stringify({codigo:c, usuario:u, clave:p1})}); j = await r.json().catch(()=>({})); if(r.status===404) j = {mensaje:'La nube todavía no tiene esta función. Sube el api.mjs nuevo a netlify/functions.'}; }
+      catch(e){ j = {mensaje:'Sin conexión. Revisa tu internet.'}; }
+      t.disabled = false;
+      if(!j.ok){ $('#rs-err').textContent = j.mensaje || 'No se pudo.'; break; }
+      S.ajustes.adminUsuario = u; S.ajustes.adminHash = await hashClave(u+'|'+p1); S.redClave = u+'|'+p1; lsSet(LS+'-clave', S.redClave);
+      cerrarModal(); setRol({tipo:'admin'}); toast('Listo. Tu nuevo acceso es: ' + u); break; }
     case 'login-admin': {
       const u = $('#ad-u').value.trim().toLowerCase(), p1 = $('#ad-p').value;
       if(u===(S.ajustes.adminUsuario||'').toLowerCase() && await hashClave(u+'|'+p1)===S.ajustes.adminHash){ if(EN_API){ S.redClave = u+'|'+p1; lsSet(LS+'-clave', S.redClave); } setRol({tipo:'admin'}); toast('Bienvenido'); }

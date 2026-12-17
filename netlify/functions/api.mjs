@@ -244,6 +244,29 @@ async function apiDoc(req, url) {
   return J({ ok: true, rev: e.rev });
 }
 
+
+/* Restablecer el acceso de administrador con la clave secreta ADMIN_RESET puesta en Netlify */
+async function adminRestablecer(req, context) {
+  const g = geoDe(req, context);
+  if (!(await limite("rst-" + (g.ip || "x").replace(/[^0-9a-f.:]/gi, ""), 6))) return J({ ok: false, mensaje: "Demasiados intentos. Espera una hora." }, 429);
+  const secreto = String(env("ADMIN_RESET")).trim();
+  if (secreto.length < 6) return J({ ok: false, motivo: "sin-clave", mensaje: "Falta poner la clave ADMIN_RESET en Netlify (mínimo 6 caracteres)." }, 400);
+  let b = {}; try { b = await req.json(); } catch {}
+  const a = await sha256("rst:" + String(b.codigo || "").trim()), z = await sha256("rst:" + secreto);
+  if (a !== z) return J({ ok: false, mensaje: "La clave de restablecimiento no es correcta." }, 403);
+  const usuario = String(b.usuario || "").trim().toLowerCase(), clave = String(b.clave || "");
+  if (usuario.length < 3) return J({ ok: false, mensaje: "El usuario debe tener mínimo 3 letras." }, 400);
+  if (clave.length < 6) return J({ ok: false, mensaje: "La contraseña debe tener mínimo 6 caracteres." }, 400);
+  const hash = await sha256("sellamaagano:" + usuario + "|" + clave);
+  const { e } = await cambiar(async x => {
+    const aj = { ...(x.docs["ajustes/general"] || {}) };
+    aj.adminUsuario = usuario; aj.adminHash = hash; aj.restablecido = new Date().toISOString();
+    x.rev += 1; x.docs["ajustes/general"] = aj; x.revs["ajustes/general"] = x.rev; delete x.borr["ajustes/general"];
+  });
+  try { await respaldo(e); } catch {}
+  return J({ ok: true, rev: e.rev });
+}
+
 async function apiRespaldos(req) {
   if (!(await adminDe(req))) return J({ error: "permiso" }, 403);
   const { blobs } = await datos().list({ prefix: "respaldos/" });
@@ -933,6 +956,7 @@ export default async (req, context) => {
   try {
     if (ruta === "todo" && req.method === "GET") return await apiTodo(req, url);
     if (ruta === "doc") return await apiDoc(req, url);
+    if (ruta === "admin/restablecer" && req.method === "POST") return await adminRestablecer(req, context);
     if (ruta === "info") return J({ modo: "nube", app: "SE LLAMA A GANO", vivo: true, version: 9 });
     if (ruta === "respaldos") return await apiRespaldos(req);
     if (ruta.startsWith("respaldo/")) return await apiRespaldo(req, decodeURIComponent(ruta.slice(9)));

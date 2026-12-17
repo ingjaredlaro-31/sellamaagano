@@ -250,10 +250,17 @@ async function adminRestablecer(req, context) {
   const g = geoDe(req, context);
   if (!(await limite("rst-" + (g.ip || "x").replace(/[^0-9a-f.:]/gi, ""), 6))) return J({ ok: false, mensaje: "Demasiados intentos. Espera una hora." }, 429);
   const secreto = String(env("ADMIN_RESET")).trim();
-  if (secreto.length < 6) return J({ ok: false, motivo: "sin-clave", mensaje: "Falta poner la clave ADMIN_RESET en Netlify (mínimo 6 caracteres)." }, 400);
   let b = {}; try { b = await req.json(); } catch {}
-  const a = await sha256("rst:" + String(b.codigo || "").trim()), z = await sha256("rst:" + secreto);
-  if (a !== z) return J({ ok: false, mensaje: "La clave de restablecimiento no es correcta." }, 403);
+  const cod = String(b.codigo || "").trim(); let valido = false;
+  if (secreto.length >= 6 && (await sha256("rst:" + cod)) === (await sha256("rst:" + secreto))) valido = true;
+  if (!valido && /^\d{6}$/.test(cod)) {
+    const m = await vivo().get("adm-codigo", { type: "json" });
+    if (m && m.exp > Date.now() && m.n < 5) { if ((await sha256("amc:" + cod)) === m.h) { valido = true; await vivo().delete("adm-codigo"); } else { m.n++; await vivo().setJSON("adm-codigo", m); } }
+  }
+  if (!valido) {
+    if (secreto.length < 6 && !correoListo()) return J({ ok: false, motivo: "sin-clave", mensaje: "Falta poner la clave ADMIN_RESET en Netlify (mínimo 6 caracteres)." }, 400);
+    return J({ ok: false, mensaje: "El código o la clave no es correcta (o ya venció)." }, 403);
+  }
   const usuario = String(b.usuario || "").trim().toLowerCase(), clave = String(b.clave || "");
   if (usuario.length < 3) return J({ ok: false, mensaje: "El usuario debe tener mínimo 3 letras." }, 400);
   if (clave.length < 6) return J({ ok: false, mensaje: "La contraseña debe tener mínimo 6 caracteres." }, 400);
@@ -265,6 +272,83 @@ async function adminRestablecer(req, context) {
   });
   try { await respaldo(e); } catch {}
   return J({ ok: true, rev: e.rev });
+}
+
+
+/* ============================== CORREO (Gmail con contraseña de aplicación) ============================== */
+const correoListo = () => !!(globalThis.__correoPrueba || (env("CORREO_USUARIO") && env("CORREO_CLAVE")));
+const correoAdmin = () => String(env("ADMIN_CORREO") || env("CORREO_USUARIO") || "").trim();
+const tapar = m => { const [a, d] = String(m || "").split("@"); return a ? a.slice(0, 2) + "•••@" + (d || "") : ""; };
+const escH = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function plantilla(titulo, bloques, url) {
+  return `<!doctype html><html><body style="margin:0;background:#f3eee6;font-family:Arial,Helvetica,sans-serif;color:#1b140f">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3eee6;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:14px;overflow:hidden">
+<tr><td style="height:6px;background:linear-gradient(90deg,#c62828 50%,#1f7a45 50%);background-color:#c62828"></td></tr>
+<tr><td style="padding:22px 24px 6px"><div style="font-size:13px;font-weight:bold;letter-spacing:.08em;color:#b8860b">SE LLAMA A GANO · EN VIVO</div>
+<h1 style="margin:8px 0 0;font-size:24px;line-height:1.2">${escH(titulo)}</h1></td></tr>
+<tr><td style="padding:10px 24px 20px;font-size:15px;line-height:1.55">${bloques}</td></tr>
+${url ? `<tr><td style="padding:0 24px 24px"><a href="${escH(url)}" style="display:inline-block;background:#1f7a45;color:#fff;text-decoration:none;font-weight:bold;padding:13px 22px;border-radius:10px">Abrir la transmisión</a></td></tr>` : ""}
+<tr><td style="padding:14px 24px;background:#faf7f2;font-size:12px;color:#7a6c5c">Acceso para un solo dispositivo. Si se abre en otro, se elimina y no hay reembolso. Prohibido grabar o retransmitir.<br>Ing. Francisco Jared Lara Rodríguez · WhatsApp 918-125-5735</td></tr>
+</table></td></tr></table></body></html>`;
+}
+const cajaDato = (et, v) => `<div style="background:#faf7f2;border:1px dashed #c9b48f;border-radius:10px;padding:10px 14px;margin:8px 0"><div style="font-size:12px;color:#7a6c5c">${escH(et)}</div><div style="font-size:22px;font-weight:bold;letter-spacing:.08em">${escH(v)}</div></div>`;
+async function enviarCorreo(para, asunto, html, texto) {
+  if (!para || !/@/.test(para)) return false;
+  if (globalThis.__correoPrueba) { await globalThis.__correoPrueba(para, asunto, html, texto); return true; }
+  const user = env("CORREO_USUARIO"), pass = String(env("CORREO_CLAVE") || "").replace(/\s/g, "");
+  if (!user || !pass) return false;
+  const nm = (await import("nodemailer")).default;
+  const tr = nm.createTransport({ host: env("CORREO_SMTP") || "smtp.gmail.com", port: 465, secure: true, auth: { user, pass } });
+  await tr.sendMail({ from: `"SE LLAMA A GANO" <${user}>`, to: para, subject: asunto, html, text: texto });
+  return true;
+}
+async function correoSeguro(...a) { try { return await enviarCorreo(...a); } catch (e) { console.log("correo", e && e.message); return false; } }
+function urlSitio(req) { try { return new URL(req.url).origin; } catch { return ""; } }
+async function correoAcceso(req, t, cuentaU) {
+  const para = (cuentaU && cuentaU.correo) || t.correo; if (!para) return false;
+  const c = await cfgVivo(); const e = (c.eventos || []).find(x => x.id === t.evento) || c.evento || {};
+  const url = urlSitio(req) + "/envivo.html#accesos";
+  return correoSeguro(para, "Tu acceso para " + (e.nombre || "la transmisión en vivo"),
+    plantilla("Tu acceso está listo", `<p>Hola ${escH(String((cuentaU && cuentaU.nombre) || t.nombre || "").split(" ")[0])}, ya tienes tu acceso para <b>${escH(e.nombre || "el evento")}</b>${e.fecha ? " (" + escH(cuandoDe(e)) + ")" : ""}.</p>${cajaDato("Usuario", t.u)}${cajaDato("Contraseña", t.p)}<p>Entra con tu cuenta en la página y toca <b>Ver en vivo</b>, o usa este usuario y contraseña.</p>`, url),
+    `Tu acceso para ${e.nombre || "el evento"}: usuario ${t.u}, contraseña ${t.p}. Entra en ${url}`);
+}
+async function cuentaCodigoCorreo(req, context) {
+  const b = await cuentaBody(req); const g = geoDe(req, context);
+  if (!correoListo()) return J({ ok: false, mensaje: "El envío por correo no está activado. Usa tu código de recuperación o pide ayuda." }, 400);
+  if (!(await limite("mc-" + (g.ip || "x").replace(/[^0-9a-f.:]/gi, ""), 8))) return J({ ok: false, mensaje: "Demasiados intentos. Espera una hora." }, 429);
+  const k = claveMail(b.usuario) || claveTel(b.usuario); const st = ctaStore();
+  const ix = k ? await st.get("i/" + k, { type: "json" }) : null; const u = ix ? await st.get("u/" + ix.id, { type: "json" }) : null;
+  if (u && u.correo) {
+    const code = azar(6, "0123456789"); u.mc = { h: await sha256("mc:" + u.id + ":" + code), exp: Date.now() + 15 * 60000, n: 0 };
+    await st.setJSON("u/" + u.id, u);
+    await correoSeguro(u.correo, "Tu código: " + code, plantilla("Recupera tu cuenta", `<p>Hola ${escH(String(u.nombre).split(" ")[0])}, usa este código para poner una contraseña nueva. Vence en 15 minutos.</p>${cajaDato("Código", code)}<p style="font-size:13px;color:#7a6c5c">Si tú no lo pediste, ignora este correo.</p>`), `Tu código para recuperar tu cuenta: ${code} (vence en 15 minutos)`);
+    return J({ ok: true, a: tapar(u.correo) });
+  }
+  return J({ ok: true, a: "" });
+}
+async function cuentaRecuperarCorreo(req, context) {
+  const b = await cuentaBody(req);
+  const k = claveMail(b.usuario) || claveTel(b.usuario); const st = ctaStore();
+  const ix = k ? await st.get("i/" + k, { type: "json" }) : null; const u = ix ? await st.get("u/" + ix.id, { type: "json" }) : null;
+  const malo = J({ ok: false, mensaje: "El código no es correcto o ya venció. Pide uno nuevo." }, 403);
+  if (!u || !u.mc || u.mc.exp < Date.now() || u.mc.n >= 5) return malo;
+  if ((await sha256("mc:" + u.id + ":" + String(b.codigo || "").replace(/\D/g, ""))) !== u.mc.h) { u.mc.n++; await st.setJSON("u/" + u.id, u); return malo; }
+  const n = String(b.nueva || ""); if (n.length < 6) return J({ ok: false, mensaje: "La nueva contraseña debe tener mínimo 6 caracteres." }, 400);
+  u.hash = await hashClave(n, u.sal); delete u.temporal; delete u.mc; u.cambioClave = Date.now(); u.ultimo = Date.now(); u.ingresos = (u.ingresos || 0) + 1;
+  await st.setJSON("u/" + u.id, u);
+  const c = await cfgVivo();
+  return J({ ok: true, token: await tokenSesion(c, { k: "cta", id: u.id, exp: Date.now() + 90 * 86400000 }), perfil: perfil(u) });
+}
+async function adminCodigoCorreo(req, context) {
+  const g = geoDe(req, context);
+  if (!correoListo() || !correoAdmin()) return J({ ok: false, mensaje: "El correo no está activado en Netlify (CORREO_USUARIO y CORREO_CLAVE)." }, 400);
+  if (!(await limite("amc-" + (g.ip || "x").replace(/[^0-9a-f.:]/gi, ""), 5))) return J({ ok: false, mensaje: "Demasiados intentos. Espera una hora." }, 429);
+  const code = azar(6, "0123456789");
+  await vivo().setJSON("adm-codigo", { h: await sha256("amc:" + code), exp: Date.now() + 15 * 60000, n: 0 });
+  const ok = await correoSeguro(correoAdmin(), "Código de administrador: " + code, plantilla("Restablecer acceso de administrador", `<p>Alguien pidió cambiar el usuario y la contraseña de administrador${g.ciudad ? " desde " + escH(g.ciudad) : ""}. Si fuiste tú, usa este código. Vence en 15 minutos.</p>${cajaDato("Código", code)}<p style="font-size:13px;color:#7a6c5c">Si no fuiste tú, ignora este correo: sin el código nadie puede cambiar tu acceso.</p>`), `Código de administrador: ${code}`);
+  if (!ok) return J({ ok: false, mensaje: "No se pudo mandar el correo. Revisa CORREO_USUARIO y CORREO_CLAVE en Netlify." }, 502);
+  return J({ ok: true, a: tapar(correoAdmin()) });
 }
 
 async function apiRespaldos(req) {
@@ -679,7 +763,18 @@ async function vivoAdmin(req, accion) {
           if (b.pagado != null) { const ya = t.pagado !== false; t.pagado = !!b.pagado; if (t.pagado && !ya) t.pagadoEn = Date.now(); if (!t.pagado) t.pagadoEn = 0; }
         }
         await guardarBoleto(t);
-        return J({ ok: true });
+        let mandado = false;
+        if (b.accion === "entregado" && b.valor !== false && b.correo !== false) {
+          let cu = t.cuenta ? await ctaStore().get("u/" + t.cuenta, { type: "json" }) : null;
+          if (!cu && claveTel(t.tel)) { const ix = await ctaStore().get("i/" + claveTel(t.tel), { type: "json" }); if (ix) cu = await ctaStore().get("u/" + ix.id, { type: "json" }); }
+          mandado = await correoAcceso(req, t, cu);
+        }
+        return J({ ok: true, correo: mandado });
+      }
+      case "correo-prueba": {
+        if (!correoListo()) return J({ ok: false, mensaje: "Falta poner CORREO_USUARIO y CORREO_CLAVE en Netlify." });
+        try { await enviarCorreo(correoAdmin(), "Prueba de correo de SE LLAMA A GANO", plantilla("El correo funciona", "<p>Si te llegó este correo, tus clientes ya reciben sus accesos y códigos por correo.</p>"), "El correo funciona."); return J({ ok: true, a: tapar(correoAdmin()) }); }
+        catch (e) { return J({ ok: false, mensaje: "No se pudo mandar el correo: " + String(e && e.message || e).slice(0, 160) }); }
       }
       case "limpiar": {
         const st = vivo(); const todos = await boletos();
@@ -697,7 +792,7 @@ async function vivoAdmin(req, accion) {
         await guardarCfg(x => { if (b.partidosVen != null) x.partidosVen = !!b.partidosVen; if (b.bloqueoEstricto != null) x.bloqueoEstricto = !!b.bloqueoEstricto; });
         return J({ ok: true });
       }
-      case "sol-aprobar": case "sol-rechazar": case "sol-borrar": return await solAdmin(b, accion, c);
+      case "sol-aprobar": case "sol-rechazar": case "sol-borrar": return await solAdmin(b, accion, c, req);
       case "cuentas": case "cuenta-clave": case "cuenta-borrar": case "ayuda-borrar": return await cuentasAdmin(b, accion, c);
       case "evidencia": {
         const id = String(new URL(req.url).searchParams.get("id") || "").replace(/[^a-z0-9]/gi, "");
@@ -758,6 +853,7 @@ async function cuentaRegistro(req, context) {
   const codigo = await nuevoCodigo(u); u.ultimo = u.creado; u.ingresos = 1;
   await st.setJSON("u/" + id, u);
   const c = await cfgVivo();
+  if (u.correo) await correoSeguro(u.correo, "Bienvenido a SE LLAMA A GANO en vivo", plantilla("Tu cuenta está lista", `<p>Hola ${escH(String(u.nombre).split(" ")[0])}, ya puedes comprar tus accesos y ver los derbis en vivo.</p><p>Entras con tu WhatsApp <b>${escH(u.tel)}</b> o con este correo y tu contraseña.</p>${cajaDato("Código de recuperación", codigo)}<p style="font-size:13px;color:#7a6c5c">Guárdalo: si olvidas tu contraseña, con él la recuperas. También puedes pedir un código a este correo.</p>`, urlSitio(req) + "/envivo.html"), `Tu cuenta está lista. Código de recuperación: ${codigo}`);
   return J({ ok: true, token: await tokenSesion(c, { k: "cta", id, exp: Date.now() + 90 * 86400000 }), perfil: perfil(u), codigo });
 }
 async function cuentaEntrar(req, context) {
@@ -932,7 +1028,7 @@ async function vivoSolicitud(req) {
   if (sol.estado === "aprobado" && sol.u) { const t = await boleto(sol.u); if (t) { out.usuario = t.u; out.clave = t.p; } }
   return J(out);
 }
-async function solAdmin(b, accion, c) {
+async function solAdmin(b, accion, c, req) {
   const st = vivo(); const id = String(b.id || "").replace(/[^a-z0-9]/gi, "");
   const sol = await st.get(kS(id), { type: "json" }); if (!sol) return J({ error: "No existe" }, 404);
   if (accion === "sol-aprobar") {
@@ -942,7 +1038,8 @@ async function solAdmin(b, accion, c) {
     const t = { u, p: azar(6, "0123456789"), evento: sol.evento, nombre: sol.nombre, cliente: sol.nombre, tel: sol.tel, monto: b.monto != null && b.monto !== "" ? Number(b.monto) || 0 : sol.monto, metodo: b.metodo || sol.metodo, ref: sol.ref || sol.folio, canal: "En línea" + (sol.tipo ? " · " + sol.tipo : ""), cuenta: sol.cuenta || "", pagado: true, pagadoEn: Date.now(), creado: Date.now(), disp: "", bloqueado: false, entregado: Date.now(), solicitud: sol.id };
     await guardarBoleto(t);
     sol.estado = "aprobado"; sol.u = u; sol.resuelto = Date.now(); await st.setJSON(kS(id), sol);
-    return J({ ok: true, u });
+    let mandado = false; if (t.cuenta) { const cu = await ctaStore().get("u/" + t.cuenta, { type: "json" }); mandado = await correoAcceso(req, t, cu); }
+    return J({ ok: true, u, correo: mandado });
   }
   if (accion === "sol-rechazar") { sol.estado = "rechazado"; sol.motivo = String(b.motivo || "").slice(0, 200); sol.resuelto = Date.now(); await st.setJSON(kS(id), sol); return J({ ok: true }); }
   if (accion === "sol-borrar") { await st.delete(kS(id)); return J({ ok: true }); }
@@ -957,7 +1054,7 @@ export default async (req, context) => {
     if (ruta === "todo" && req.method === "GET") return await apiTodo(req, url);
     if (ruta === "doc") return await apiDoc(req, url);
     if (ruta === "admin/restablecer" && req.method === "POST") return await adminRestablecer(req, context);
-    if (ruta === "info") return J({ modo: "nube", app: "SE LLAMA A GANO", vivo: true, version: 9 });
+    if (ruta === "info") return J({ modo: "nube", app: "SE LLAMA A GANO", vivo: true, version: 10, correo: correoListo() });
     if (ruta === "respaldos") return await apiRespaldos(req);
     if (ruta.startsWith("respaldo/")) return await apiRespaldo(req, decodeURIComponent(ruta.slice(9)));
     if (ruta === "vivo/jwks") {
@@ -971,7 +1068,7 @@ export default async (req, context) => {
       const v = c.venta ? { ...c.venta, activa: c.venta.activa !== false } : null;
       const prin = lista.find(e => e.actual && e.enVenta) || lista.find(e => e.enVenta) || lista.find(e => e.actual) || null;
       const ev = prin ? { id: prin.id, nombre: prin.nombre, precio: prin.montoActual, precioNormal: prin.precio, tipo: prin.tipo, cuando: prin.cuando } : null;
-      return J({ ok: true, activo: !!(prin && prin.enVenta && v && v.activa), evento: ev, eventos: lista, venta: v, enLinea: !!(c.servidor && c.servidor.listo) }, 200, { "cache-control": "no-store" });
+      return J({ ok: true, activo: !!(prin && prin.enVenta && v && v.activa), evento: ev, eventos: lista, venta: v, enLinea: !!(c.servidor && c.servidor.listo), correo: correoListo() }, 200, { "cache-control": "no-store" });
     }
     if (ruta === "acceso/entrar" && req.method === "POST") return await accesoEntrar(req, context);
     if (ruta.startsWith("acceso/admin/")) return await accesoAdmin(req, ruta.slice(13));
@@ -1017,6 +1114,9 @@ export default async (req, context) => {
     if (ruta === "cuenta/codigo" && req.method === "POST") return await cuentaCodigo(req);
     if (ruta === "cuenta/recuperar" && req.method === "POST") return await cuentaRecuperar(req, context);
     if (ruta === "cuenta/ayuda" && req.method === "POST") return await cuentaAyuda(req, context);
+    if (ruta === "cuenta/codigo-correo" && req.method === "POST") return await cuentaCodigoCorreo(req, context);
+    if (ruta === "cuenta/recuperar-correo" && req.method === "POST") return await cuentaRecuperarCorreo(req, context);
+    if (ruta === "admin/codigo-correo" && req.method === "POST") return await adminCodigoCorreo(req, context);
     if (ruta === "vivo/solicitar" && req.method === "POST") return await vivoSolicitar(req, context);
     if (ruta === "vivo/solicitud" && req.method === "POST") return await vivoSolicitud(req);
     if (ruta === "vivo/entrar" && req.method === "POST") return await vivoEntrar(req, context);

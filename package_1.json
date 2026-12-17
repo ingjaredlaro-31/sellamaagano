@@ -1,0 +1,10 @@
+{
+  "name": "sellamaagano",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@netlify/blobs": "^10.7.0",
+    "nodemailer": "6.9.16"
+  }
+}

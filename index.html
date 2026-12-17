@@ -15647,7 +15647,7 @@ function vRedes(d){
 const EN_RED = !!window.__RED__;
 const EN_NUBE = !!window.__NUBE__;
 const EN_API = EN_RED || EN_NUBE;
-const API_MIN = 9;
+const API_MIN = 10;
 function nubeDB(){
   const docs = {}; const subs = []; let listo = false, rev = 0, timer = null, sinFuncion = false, nivel = '';
   const emitir = () => subs.forEach(f=>f());
@@ -16512,6 +16512,19 @@ async function pdfVentas(x){
 }
 
 /* ============================== solicitudes de compra (desde la página) ============================== */
+function tarjetaCorreo(){
+  if(S.infoCorreo == null && !S.infoCorreoCargando){ S.infoCorreoCargando = true; fetch('/api/info',{cache:'no-store'}).then(r=>r.json()).then(j=>{ S.infoCorreo = !!j.correo; }).catch(()=>{ S.infoCorreo = false; }).finally(()=>{ S.infoCorreoCargando = false; if(S.vista==='usuarios') render(); }); }
+  const on = S.infoCorreo === true;
+  return `<div class="card" style="margin-top:16px"><div class="sec-h"><span class="sec-ic">✉️</span><h3>Correo automático</h3><span class="chip ${on?'ok':'warn'}" style="margin-left:auto">${S.infoCorreo==null?'Revisando…':on?'Activado':'Sin activar'}</span>${on?'<button class="btn sm" data-act="correo-prueba">Mandar correo de prueba</button>':''}</div>
+    <p class="small muted" style="margin:0 0 8px">${on ? 'Funciona solo, aunque tú no estés: a cada cliente con correo le llega su bienvenida con su código de recuperación, su usuario y contraseña cuando se aprueba su pago o le mandas el acceso, y un código si olvida su contraseña. A ti te llega el código si olvidas tu acceso de administrador.' : 'Actívalo para que, aunque tú no estés, los clientes reciban su acceso por correo y puedan recuperar su cuenta solos, y tú también tu acceso de administrador.'}</p>
+    <details ${on?'':'open'}><summary class="small" style="cursor:pointer;font-weight:700">Cómo activarlo (una sola vez, 10 minutos)</summary>
+    <ol class="small" style="margin:8px 0 0;padding-left:18px;line-height:1.6">
+      <li>En tu cuenta de Gmail activa la <b>Verificación en 2 pasos</b>: <b>myaccount.google.com/security</b>.</li>
+      <li>Entra a <b>myaccount.google.com/apppasswords</b>, escribe el nombre <b>sellamaagano</b> y toca <b>Crear</b>. Copia la clave de 16 letras que te da.</li>
+      <li>En <b>Netlify</b> → tu sitio → <b>Project configuration → Environment variables</b> agrega:<br>• <b>CORREO_USUARIO</b> = tu Gmail (ej. tucorreo@gmail.com)<br>• <b>CORREO_CLAVE</b> = la clave de 16 letras<br>• <b>ADMIN_CORREO</b> = el correo donde quieres recibir tu código de administrador (opcional; si no, usa el mismo Gmail)</li>
+      <li>Ve a <b>Deploys → Trigger deploy → Deploy site</b> y espera <b>Published</b>.</li>
+      <li>Regresa aquí y toca <b>Mandar correo de prueba</b>.</li></ol></details></div>`;
+}
 function vUsuarios(){
   if(!EN_NUBE) return `<div class="card empty">${emblema()}<h2>Usuarios</h2><p>Esta sección funciona en la versión en línea de la app.</p></div>`;
   if((!S.ctas || Date.now() - (S.ctas.t||0) > 60000) && !S.ctasCargando) cargarCuentas();
@@ -16544,6 +16557,7 @@ function vUsuarios(){
       <div class="stat"><b>${c?n.sin:'…'}</b><span>Sin comprar</span></div>
       <div class="stat"><b>${c?money(total):'…'}</b><span>Total pagado</span></div>
     </div></div>
+    ${tarjetaCorreo()}
     ${ay&&ay.length?`<div class="card" style="margin-top:16px;border-color:var(--gold-2)"><div class="sec-h"><span class="sec-ic">🔑</span><h3>Piden recuperar su cuenta</h3><span class="chip warn" style="margin-left:auto">${ay.length}</span></div>${ay.map(filaAy).join('')}</div>`:''}
     <div class="card" style="margin-top:16px">
       <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">${chipF('todos','Todos',n.todos)}${chipF('compraron','Compraron',n.compraron)}${chipF('sin','Sin comprar',n.sin)}${n.revision?chipF('revision','Pago en revisión',n.revision):''}</div>
@@ -16810,7 +16824,7 @@ document.addEventListener('click', async e=>{
     case 'vv-enviar': { const b = ((S.vv.datos&&S.vv.datos.boletos)||[]).find(x=>x.u===t.dataset.u) || (S.vvUltimos||[]).find(x=>x.u===t.dataset.u); if(!b) break; const ev = eventoDeBoleto(S.vv.datos, b) || S.vv.datos.evento;
       const acceso = t.dataset.tipo==='acceso'; if($('#modal-root .modal')) cerrarModal();
       window.open(waLink(b.tel, acceso ? vvMensaje(b, ev) : vvConfirmacion(b, ev)), '_blank', 'noopener');
-      vvAccion('boleto', {u:b.u, accion: acceso ? 'entregado' : 'confirmado'}, acceso ? 'Acceso marcado como enviado' : 'Confirmación enviada'); break; }
+      vvAccion('boleto', {u:b.u, accion: acceso ? 'entregado' : 'confirmado'}).then(j => { if(j) toast(acceso ? (j.correo ? 'Acceso enviado por WhatsApp y a su correo' : 'Acceso marcado como enviado') : 'Confirmación enviada'); }); break; }
     case 'vv-invitar': { const b = ((S.vv.datos&&S.vv.datos.boletos)||[]).find(x=>x.u===t.dataset.u); if(!b) break; const ev = eventoDeBoleto(S.vv.datos, b) || S.vv.datos.evento;
       window.open(waLink(b.tel, `Hola${b.nombre?' '+String(b.nombre).split(' ')[0]:''} 👋\nTu compra para *${ev?ev.nombre:'el evento en vivo'}* ya está registrada (usuario *${b.u}*).\n\n` + INVITA_CTA(b) + 'Cualquier duda, aquí estamos.'), '_blank', 'noopener'); toast('Invitación abierta en WhatsApp'); break; }
     case 'vv-paso': { const b = ((S.vv.datos&&S.vv.datos.boletos)||[]).find(x=>x.u===t.dataset.u); if(!b) break; const ac = t.dataset.p==='acceso';
@@ -16821,6 +16835,7 @@ document.addEventListener('click', async e=>{
       modal(`<h3>Falta mandar acceso (${l.length})</h3><p class="small muted" style="margin:0">El día del evento, mándale a cada uno su usuario y contraseña.</p><div class="tw"><table><tbody>${l.map(b=>`<tr><td><b class="num">${esc(b.u)}</b>${b.nombre?`<div class="small muted">${esc(b.nombre)}${b.tel?' · '+esc(b.tel):''}</div>`:''}</td><td class="r"><button class="btn sm ok" data-act="vv-enviar" data-tipo="acceso" data-u="${esc(b.u)}">🔑 Mandar acceso</button></td></tr>`).join('')}</tbody></table></div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Listo</button></div>`); break; }
     case 'sol-ver': verEvidencia(t.dataset.id); break;
     case 'tour-partido': tourPartido(); break;
+    case 'correo-prueba': { t.disabled = true; try{ const j = await vvApi('correo-prueba', {}); toast(j.ok ? 'Correo mandado a ' + j.a + '. Revísalo (también en Spam).' : (j.mensaje || 'No se pudo')); }catch(e){ toast(e.message); } t.disabled = false; break; }
     case 'cta-filtro': S.ctaFiltro = t.dataset.f; render(); break;
     case 'cta-csv': { const l = (S.ctas&&S.ctas.cuentas)||[]; const q = v => '"' + String(v==null?'':v).replace(/"/g,'""') + '"';
       const filas = [['Nombre','Edad','WhatsApp','Correo','Ciudad','Estado','País','Se enteró por','Registro','Último ingreso','Compras','Total pagado']].concat(l.map(u=>[u.nombre,u.edad,u.tel,u.correo,u.ciudad,u.estado,u.pais,u.enterado,new Date(u.creado).toLocaleString('es-MX'),new Date(u.ultimo).toLocaleString('es-MX'),u.compras.map(k=>k.nombreEv+' ('+(k.estado)+')').join('; '),u.pagado||0]));
@@ -16938,13 +16953,22 @@ document.addEventListener('click', async e=>{
     case 'ver-clave': { const i = $('#ad-p'); if(i){ i.type = i.type==='password' ? 'text' : 'password'; t.textContent = i.type==='password' ? '👁 Mostrar contraseña' : '🙈 Ocultar contraseña'; } break; }
     case 'olvide-nube': modal(`<h3>Restablecer acceso de administrador</h3>
       <p class="small muted" style="margin:0 0 10px">Tus derbis, cotejos, ventas y boletos <b>no se tocan</b>. Solo se cambia el usuario y la contraseña para entrar.</p>
-      <ol class="small" style="margin:0 0 12px;padding-left:18px;line-height:1.5"><li>En <b>Netlify</b> → tu sitio → <b>Project configuration → Environment variables</b> → <b>Add a variable</b>.</li><li>Key: <b>ADMIN_RESET</b> · Value: una clave secreta tuya (mínimo 6, ej. <i>Gallo2026#JR</i>). Guárdala.</li><li>Ve a <b>Deploys</b> → <b>Trigger deploy</b> → <b>Deploy site</b> y espera <b>Published</b>.</li><li>Escribe aquí esa misma clave y tu nuevo usuario y contraseña.</li></ol>
-      <label class="f"><span>Clave ADMIN_RESET (la que pusiste en Netlify)</span><input id="rs-c" type="text" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+      <div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 12px"><b>Opción 1: código a tu correo</b><p class="small muted" style="margin:4px 0 8px">Te mandamos un código de 6 números a tu correo de administrador.</p><button class="btn ok" data-act="rs-correo" type="button">✉️ Mandarme el código</button><p class="small" id="rs-cinfo" style="margin:8px 0 0"></p></div>
+      <details style="margin:0 0 12px"><summary class="small" style="cursor:pointer;font-weight:700">Opción 2: con la clave ADMIN_RESET de Netlify</summary>
+      <ol class="small" style="margin:8px 0 0;padding-left:18px;line-height:1.5"><li>En <b>Netlify</b> → tu sitio → <b>Project configuration → Environment variables</b> → <b>Add a variable</b>.</li><li>Key: <b>ADMIN_RESET</b> · Value: una clave secreta tuya (mínimo 6, ej. <i>Gallo2026#JR</i>). Guárdala.</li><li>Ve a <b>Deploys</b> → <b>Trigger deploy</b> → <b>Deploy site</b> y espera <b>Published</b>.</li><li>Escribe aquí esa misma clave y tu nuevo usuario y contraseña.</li></ol></details>
+      <label class="f"><span>Código del correo (o clave ADMIN_RESET)</span><input id="rs-c" type="text" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
       <label class="f"><span>Nuevo usuario</span><input id="rs-u" type="text" value="admin" autocapitalize="none" autocomplete="off"></label>
       <label class="f"><span>Nueva contraseña (mínimo 6)</span><input id="rs-p" type="text" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
       <p class="small muted" style="margin:-6px 0 10px">Se muestra en claro para que no te equivoques. Anótala.</p>
       <p class="err" id="rs-err" role="alert"></p>
       <div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn pri" data-act="rs-enviar">Cambiar acceso y entrar</button></div>`); break;
+    case 'rs-correo': { t.disabled = true; const inf = $('#rs-cinfo'); inf.textContent = 'Mandando…'; inf.style.color = '';
+      try{ const r = await fetch('/api/admin/codigo-correo', {method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body:'{}'}); const j = await r.json().catch(()=>({}));
+        if(r.status===404){ inf.textContent = 'La nube todavía no tiene esta función. Sube el api.mjs nuevo.'; inf.style.color = 'var(--bad)'; }
+        else if(!j.ok){ inf.textContent = j.mensaje || 'No se pudo mandar.'; inf.style.color = 'var(--bad)'; }
+        else { inf.textContent = 'Listo. Revisa tu correo ' + j.a + ' (también en Spam). Escribe el código abajo.'; inf.style.color = 'var(--ok)'; $('#rs-c').focus(); } }
+      catch(e){ inf.textContent = 'Sin conexión.'; inf.style.color = 'var(--bad)'; }
+      t.disabled = false; break; }
     case 'rs-enviar': { const c = $('#rs-c').value.trim(), u = $('#rs-u').value.trim().toLowerCase(), p1 = $('#rs-p').value; $('#rs-err').textContent = '';
       if(!c || u.length < 3 || p1.length < 6){ $('#rs-err').textContent = 'Llena los tres datos. Usuario mínimo 3 letras y contraseña mínimo 6.'; break; }
       t.disabled = true; let j = {};

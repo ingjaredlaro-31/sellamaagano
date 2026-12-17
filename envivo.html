@@ -599,7 +599,7 @@ iconos();
 /* ================= eventos ================= */
 var AN = null, CTA = null, MIS = null, PEND = null, MODO = 'entrar';
 try{ CTA = JSON.parse(LS.get('sla-cta')||'null'); }catch(e){}
-async function anuncio(){ try{ var r = await fetch('/api/vivo/anuncio', {cache:'no-store'}); AN = await r.json(); }catch(e){} if(S.vista === 'eventos') pintarEventos(); if(S.vista === 'accesos') pintarAccesos(); }
+async function anuncio(){ try{ var r = await fetch('/api/vivo/anuncio', {cache:'no-store'}); AN = await r.json(); }catch(e){} if(S.vista === 'eventos') pintarEventos(); if(S.vista === 'accesos') pintarAccesos(); if(S.vista === 'cuenta' && MODO === 'recuperar' && AN && AN.correo && !$('#cuenta-in [data-modo=correo]')) pintarCuenta(); }
 function evDe(id){ return (AN && AN.eventos || []).find(function(x){ return x.id === id; }); }
 
 /* hora del evento (Chiapas, UTC-6) */
@@ -709,18 +709,28 @@ function pintarCuenta(aviso){
       + '<div class="dos"><label class="f"><span>Edad</span><input id="cr-e" type="number" inputmode="numeric" min="18" max="110" required></label><label class="f"><span>WhatsApp</span><input id="cr-t" type="tel" inputmode="tel" placeholder="10 dígitos" autocomplete="tel" required></label></div>'
       + '<div class="dos"><label class="f"><span>Ciudad</span><input id="cr-c" autocomplete="address-level2" required></label><label class="f"><span>Estado</span><input id="cr-s" autocomplete="address-level1"></label></div>'
       + '<label class="f"><span>País</span><select id="cr-p">'+PAISES.map(function(x){ return '<option>'+x+'</option>'; }).join('')+'</select></label>'
-      + '<label class="f"><span>Correo (opcional, sirve para entrar)</span><input id="cr-m" type="email" autocomplete="email"></label>'
+      + '<label class="f"><span>Correo (recomendado)</span><input id="cr-m" type="email" autocomplete="email"><small class="muted" style="display:block;margin-top:5px">Ahí te llega tu acceso y puedes recuperar tu cuenta si olvidas la contraseña.</small></label>'
       + '<label class="f"><span>¿Cómo te enteraste? (opcional)</span><select id="cr-x"><option></option><option>Facebook</option><option>WhatsApp</option><option>Un amigo</option><option>En el palenque</option><option>Otro</option></select></label>'
       + '<label class="f"><span>Crea una contraseña (mínimo 6)</span><input id="cr-k" type="password" autocomplete="new-password" minlength="6" required></label>'
       + '<label class="chk"><input type="checkbox" id="cr-ok" required> <span>Soy mayor de edad. Acepto que cada acceso es para <b>un solo dispositivo</b>; si lo abro en otro, se <b>elimina</b> y no hay reembolso.</span></label>'
       + '<p class="err" id="ce-err" role="alert"></p><button class="btn go full" type="submit">Crear mi cuenta</button></form>';
+  } else if(m === 'correo'){
+    el.innerHTML = '<div class="cab-v"><h1>Recupera tu cuenta</h1><p>Te mandamos un código de 6 números al correo de tu cuenta.</p></div><form id="f-cta">'
+      + '<label class="f"><span>Tu correo o WhatsApp</span><input id="mc-u" autocomplete="username" inputmode="email" required value="'+esc(MC_U)+'"></label>'
+      + (MC_U ? '<p class="est ok" style="margin:0 0 14px;display:block">'+esc(MC_MSG)+'</p><label class="f"><span>Código que te llegó</span><input id="mc-c" inputmode="numeric" maxlength="6" placeholder="000000" required style="letter-spacing:.3em;font-size:1.4rem"></label><label class="f"><span>Nueva contraseña (mínimo 6)</span><input id="mc-k" type="password" autocomplete="new-password" minlength="6" required></label>' : '')
+      + '<p class="err" id="ce-err" role="alert"></p><button class="btn go full" type="submit">'+(MC_U?'Cambiar contraseña y entrar':'Mandarme el código')+'</button></form>'
+      + (MC_U ? '<p style="text-align:center;margin:14px 0 0"><button class="link" type="button" id="mc-otra">Mandar otro código</button></p>' : '')
+      + '<p style="text-align:center;margin:14px 0 0"><button class="link" type="button" data-modo="recuperar" style="color:var(--muted)">Usar mi código de recuperación</button></p>';
+    var otra = $('#mc-otra'); if(otra) otra.onclick = function(){ MC_U = ''; pintarCuenta(); };
   } else if(m === 'recuperar'){
-    el.innerHTML = '<div class="cab-v"><h1>Recupera tu cuenta</h1><p>Usa el código de recuperación que te dimos al crear tu cuenta.</p></div><form id="f-cta">'
+    el.innerHTML = '<div class="cab-v"><h1>Recupera tu cuenta</h1><p>Usa el código de recuperación que te dimos al crear tu cuenta.</p></div>'
+      + (AN && AN.correo ? '<button class="btn go full" type="button" data-modo="correo" style="margin-bottom:10px">✉️ Recibir un código en mi correo</button><p class="muted small" style="text-align:center;margin:0 0 14px">o con tu código de recuperación:</p>' : '')
+      + '<form id="f-cta">'
       + '<label class="f"><span>WhatsApp o correo de tu cuenta</span><input id="rc-u" autocomplete="username" required></label>'
       + '<label class="f"><span>Código de recuperación</span><input id="rc-c" placeholder="XXXX-XXXX" autocapitalize="characters" spellcheck="false" required style="letter-spacing:.12em;text-transform:uppercase"></label>'
       + '<label class="f"><span>Nueva contraseña (mínimo 6)</span><input id="rc-k" type="password" autocomplete="new-password" minlength="6" required></label>'
       + '<p class="err" id="ce-err" role="alert"></p><button class="btn go full" type="submit">Cambiar contraseña y entrar</button></form>'
-      + '<p style="text-align:center;margin:16px 0 0"><button class="link" type="button" data-modo="ayuda">No tengo mi código</button></p>'
+      + '<p style="text-align:center;margin:16px 0 0"><button class="link" type="button" data-modo="ayuda">No tengo mi código ni correo</button></p>'
       + '<p style="text-align:center;margin:10px 0 0"><button class="link" type="button" data-modo="entrar" style="color:var(--muted)">Regresar a iniciar sesión</button></p>';
   } else if(m === 'ayuda'){
     var wa = AN && AN.venta && AN.venta.whatsapp ? String(AN.venta.whatsapp).replace(/\D/g,'') : '9181255735'; if(wa.length === 10) wa = '52' + wa;
@@ -748,6 +758,10 @@ function pintarCuenta(aviso){
       if(m === 'entrar') j = await post('/api/cuenta/entrar', {usuario:$('#ce-u').value.trim(), clave:$('#ce-p').value});
       else if(m === 'registro') j = +$('#cr-e').value < 18 ? {ok:false, mensaje:'Debes ser mayor de edad.'} : await post('/api/cuenta/registro', {nombre:$('#cr-n').value.trim(), edad:$('#cr-e').value, tel:$('#cr-t').value.trim(), ciudad:$('#cr-c').value.trim(), estado:$('#cr-s').value.trim(), pais:$('#cr-p').value, correo:$('#cr-m').value.trim(), enterado:$('#cr-x').value, clave:$('#cr-k').value});
       else if(m === 'recuperar') j = await post('/api/cuenta/recuperar', {usuario:$('#rc-u').value.trim(), codigo:$('#rc-c').value, nueva:$('#rc-k').value});
+      else if(m === 'correo'){
+        if(!MC_U){ var uu = $('#mc-u').value.trim(); j = await post('/api/cuenta/codigo-correo', {usuario:uu}); if(!j.ok){ $('#ce-err').textContent = j.mensaje || 'No se pudo.'; return; } MC_U = uu; MC_MSG = j.a ? 'Te mandamos el código a ' + j.a + '. Revisa también Spam.' : 'Si tu cuenta tiene correo, ya te llegó el código (revisa Spam). Si no le pusiste correo, usa tu código de recuperación.'; pintarCuenta(); return; }
+        j = await post('/api/cuenta/recuperar-correo', {usuario:MC_U, codigo:$('#mc-c').value, nueva:$('#mc-k').value}); if(j.ok){ MC_U = ''; }
+      }
       else if(m === 'ayuda'){ j = await post('/api/cuenta/ayuda', {usuario:$('#ay-u').value.trim(), nombre:$('#ay-n').value.trim(), contacto:$('#ay-t').value.trim()}); if(j.ok){ el.innerHTML = '<div class="vacio" style="padding:10px 0"><h2>Solicitud enviada</h2><p>Administración te escribirá por WhatsApp con una contraseña nueva. Al entrar, cámbiala por una tuya.</p><button class="btn go" type="button" data-modo="entrar">Ir a iniciar sesión</button></div>'; return; } }
       if(!j.ok){ $('#ce-err').textContent = j.mensaje || 'No se pudo. Revisa tus datos.'; return; }
       guardarCta(j); ULT = null; await cargarMis();
@@ -757,7 +771,7 @@ function pintarCuenta(aviso){
       if(PEND) ir('comprar/' + PEND); else ir(location.hash === '#accesos' ? 'accesos' : 'eventos');
     }catch(err){ $('#ce-err').textContent = 'Sin conexión. Intenta de nuevo.'; } finally{ btn.disabled = false; btn.textContent = t0; } };
 }
-var CODIGO = '';
+var CODIGO = '', MC_U = '', MC_MSG = '';
 function descargarCodigo(cod){
   var c = document.createElement('canvas'); c.width = 900; c.height = 500; var x = c.getContext('2d');
   x.fillStyle = '#15100d'; x.fillRect(0,0,900,500); x.fillStyle = '#d0342c'; x.fillRect(0,0,450,10); x.fillStyle = '#22875a'; x.fillRect(450,0,450,10);
@@ -808,7 +822,7 @@ function pintarPerfil(){
   var gastado = cs.filter(function(c){ return c.estado === 'acceso'; }).reduce(function(s,c){ return s + (+c.monto||0); }, 0);
   var desde = p.creado ? new Date(p.creado).toLocaleDateString('es-MX',{month:'long', year:'numeric'}) : '';
   var opt = function(v){ return PAISES.map(function(x){ return '<option'+(x===v?' selected':'')+'>'+x+'</option>'; }).join('') + (v && PAISES.indexOf(v) < 0 ? '<option selected>'+esc(v)+'</option>' : ''); };
-  el.innerHTML = (p.temporal ? '<div class="est pen" style="margin-bottom:16px"><span class="ic">🔑</span><div><b>Estás usando una contraseña temporal</b><p>Cámbiala por una tuya en "Seguridad", aquí abajo.</p></div></div>' : '')
+  el.innerHTML = (!p.correo ? '<div class="est pen" style="margin-bottom:16px"><span class="ic">✉️</span><div><b>Agrega tu correo</b><p>Así te llega tu acceso y recuperas tu cuenta tú solo si olvidas la contraseña. Ponlo en "Mis datos".</p></div></div>' : '') + (p.temporal ? '<div class="est pen" style="margin-bottom:16px"><span class="ic">🔑</span><div><b>Estás usando una contraseña temporal</b><p>Cámbiala por una tuya en "Seguridad", aquí abajo.</p></div></div>' : '')
     + '<div class="perfil-cab"><label class="foto-b" title="Cambiar foto">'+avatar(p, true)+'<span class="lapiz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></span><input type="file" accept="image/*" hidden id="pf-foto"></label>'
     + '<div style="min-width:0;flex:1"><h1>'+esc(p.nombre)+'</h1><p>'+esc([p.ciudad, p.estado].filter(Boolean).join(', '))+(desde?'<br>Miembro desde '+esc(desde.replace(' de ',' ')):'')+'</p></div>'
     + '</div>'

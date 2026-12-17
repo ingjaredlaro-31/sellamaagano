@@ -673,6 +673,14 @@ html[data-letra="chica"]{font-size:14px} html[data-letra="grande"]{font-size:18.
 .paso.pri{background:#1f7a45;border-color:transparent;color:#fff}.paso.pri i{background:rgba(255,255,255,.25)}
 .paso.ok{background:rgba(31,122,69,.1);border-color:rgba(31,122,69,.45);color:#2e9d5c}.paso.ok i{background:#1f7a45;color:#fff}
 .paso.esp{cursor:default;opacity:.75}
+.sus-login{display:grid;grid-template-columns:1.2fr 1fr 1fr auto;gap:10px 12px;align-items:end;border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:4px;background:rgba(255,255,255,.02)}
+.sus-login .f{margin:0}
+.sus-login .btn{min-height:46px;padding:0 26px}
+.sus-t{display:flex;flex-direction:column;gap:2px;align-self:center}
+.sus-t b{display:flex;align-items:center;gap:8px;font-size:1.02rem}.sus-t b svg{width:18px;height:18px;color:#e05a4f}
+.sus-err{grid-column:1/-1;margin:0;color:var(--bad);min-height:0}.sus-err:empty{display:none}
+.sus-links{grid-column:1/-1;display:flex;gap:18px;flex-wrap:wrap}.sus-links a{color:var(--gold-2);font-weight:600}
+@media (max-width:820px){.sus-login{grid-template-columns:1fr}.sus-login .btn{width:100%}}
 .cta-it{display:grid;grid-template-columns:auto 1fr auto;gap:6px 12px;align-items:start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
 .cta-av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:linear-gradient(90deg,#c62828 50%,#1f7a45 50%);overflow:hidden;flex:none}.cta-av img{width:100%;height:100%;object-fit:cover}
 .cta-a{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -16458,7 +16466,14 @@ function anuncioHTML(){
     </ol>
     <p class="small an-nota">⚠️ Tu acceso es para <b>un solo dispositivo</b>. Si lo abres en otro, tu usuario queda <b>eliminado</b> y no hay reembolso. Cualquier cambio, avisa a administración.</p>
     ${v.nota?`<p class="small an-nota">${esc(v.nota)}</p>`:''}
-    <div class="row"><a class="btn pri lg" href="envivo.html#entrar">${ICON.envivo} Ya tengo mi entrada · Ver en vivo</a></div>
+    <form class="sus-login" id="sus-f" autocomplete="on">
+      <div class="sus-t"><b>${ICON.envivo} Suscriptores: entra a tu cuenta</b><span class="small muted">Ve tu acceso y la transmisión en vivo.</span></div>
+      <label class="f"><span>Usuario (WhatsApp o correo)</span><input id="sus-u" type="text" autocomplete="username" inputmode="email" required></label>
+      <label class="f"><span>Contraseña</span><input id="sus-p" type="password" autocomplete="current-password" required></label>
+      <button class="btn pri" type="submit" id="sus-b">Entrar</button>
+      <p class="sus-err small" id="sus-err" role="alert"></p>
+      <div class="sus-links small"><a href="envivo.html#registro">Crear mi cuenta</a><a href="envivo.html#recuperar">Olvidé mi contraseña</a><a href="envivo.html#entrar">Tengo usuario y contraseña de boleto</a></div>
+    </form>
   </div>`;
 }
 
@@ -16565,6 +16580,14 @@ function vUsuarios(){
     </div>`;
 }
 async function cargarCuentas(){ S.ctasCargando = true; try{ const j = await vvApi('cuentas', {}); S.ctas = {cuentas: j.cuentas||[], ayudas: j.ayudas||[], t: Date.now()}; }catch(e){ S.ctas = {cuentas:[], ayudas:[], error: e.message, t: Date.now()}; } S.ctasCargando = false; if(S.vista==='envivo' || S.vista==='usuarios') render(); }
+document.addEventListener('submit', async e => { if(e.target.id !== 'sus-f') return; e.preventDefault();
+  const b = $('#sus-b'), er = $('#sus-err'); er.textContent = ''; b.disabled = true; b.textContent = 'Entrando…';
+  try{ const r = await fetch('/api/cuenta/entrar', {method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body: JSON.stringify({usuario:$('#sus-u').value.trim(), clave:$('#sus-p').value})}); const j = await r.json().catch(()=>({}));
+    if(!j.ok){ er.textContent = j.mensaje || 'WhatsApp/correo o contraseña incorrectos.'; return; }
+    try{ localStorage.setItem('sla-cta', JSON.stringify({token:j.token, perfil:j.perfil})); }catch(_){}
+    location.href = 'envivo.html#perfil';
+  }catch(_){ er.textContent = 'Sin conexión. Revisa tu internet.'; }
+  finally{ b.disabled = false; b.textContent = 'Entrar'; } });
 document.addEventListener('keyup', e => { if(e.target && e.target.id==='ad-p' && e.getModifierState){ const m = $('#ad-mayus'); if(m) m.hidden = !e.getModifierState('CapsLock'); } });
 document.addEventListener('input', e => { if(e.target.id !== 'cta-q') return; const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('.cta-it').forEach(r => r.hidden = q && !r.dataset.q.includes(q)); });
 function tarjetaSolicitudes(x){

@@ -681,6 +681,10 @@ html[data-letra="chica"]{font-size:14px} html[data-letra="grande"]{font-size:18.
 .sus-err{grid-column:1/-1;margin:0;color:var(--bad);min-height:0}.sus-err:empty{display:none}
 .sus-links{grid-column:1/-1;display:flex;gap:18px;flex-wrap:wrap}.sus-links a{color:var(--gold-2);font-weight:600}
 @media (max-width:820px){.sus-login{grid-template-columns:1fr}.sus-login .btn{width:100%}}
+.wa-avisos > summary{cursor:pointer;list-style:none;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
+.wa-avisos > summary::-webkit-details-marker{display:none}
+.wa-lista{display:grid;gap:8px}
+.wa-it{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .cta-it{display:grid;grid-template-columns:auto 1fr auto;gap:6px 12px;align-items:start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
 .cta-av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:linear-gradient(90deg,#c62828 50%,#1f7a45 50%);overflow:hidden;flex:none}.cta-av img{width:100%;height:100%;object-fit:cover}
 .cta-a{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -13663,7 +13667,7 @@ const DERBY_DEF = () => ({
   id: uid(), nombre:'Nuevo derby', fecha: hoy(), lugar:'', gallosPorPartido:3, modo:'libre',
   tolerancia:40, pesoMin:'', pesoMax:'', puntos:{g:1,t:0.5,p:0}, desempate:'tiempo',
   inscripcion:0, casa:10, garantia:0, premios:[60,30,10], partidos:[], excepciones:[], peleas:[],
-  semilla:'', cotejadoEn:null, notas:'', creado: Date.now(), actualizado: Date.now()
+  semilla:'', cotejadoEn:null, notas:'', evitarRepetir:true, creado: Date.now(), actualizado: Date.now()
 });
 const S = {
   ajustes: {...AJ_DEF}, derbis:{}, actual:null, vista:'derbis', modo:'local', sync:'',
@@ -13966,7 +13970,9 @@ function mapaGallos(d){
   d.partidos.forEach((p,pi)=>p.gallos.forEach((g,gi)=>{ m[g.id] = {...g, pid:p.id, pnombre:p.nombre, pnum:pi+1, gnum:gi+1}; }));
   return m;
 }
-function excluidos(d, a, b){ return d.excepciones.some(([x,y]) => (x===a&&y===b)||(x===b&&y===a)); }
+const normGrupo = t => String(t||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
+function grupoDe(d, pid){ const p = d.partidos.find(x=>x.id===pid); return p ? normGrupo(p.grupo) : ''; }
+function excluidos(d, a, b){ if(a!==b){ const ga = grupoDe(d,a); if(ga && ga===grupoDe(d,b)) return true; } return d.excepciones.some(([x,y]) => (x===a&&y===b)||(x===b&&y===a)); }
 function gallosEnPelea(d){ const s=new Set(); d.peleas.forEach(p=>{s.add(p.a);s.add(p.b);}); return s; }
 function sinPareja(d){
   const en = gallosEnPelea(d), out=[];
@@ -13989,7 +13995,7 @@ function rngDe(seed){
   let a = h>>>0;
   return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a>>>15, 1 | a); t = t + Math.imul(t ^ t>>>7, 61 | t) ^ t; return ((t ^ t>>>14)>>>0)/4294967296; };
 }
-function cotejarGrupo(gallos, d, rng){
+function cotejarGrupo(gallos, d, rng, prev){
   const n = gallos.length; if(n<2) return {pares:[], sueltos:gallos.slice()};
   const tol = d.tolerancia + 1e-6;
   const ok = (a,b) => a.pid!==b.pid && !excluidos(d,a.pid,b.pid) && Math.abs(a.peso-b.peso) <= tol;
@@ -14046,7 +14052,34 @@ function cotejarGrupo(gallos, d, rng){
     const puntaje = sueltos.length*1e12 + pares.reduce((s,[a,b])=>s+costo(a,b),0);
     if(!mejor || puntaje < mejor.puntaje) mejor = {pares, sueltos, puntaje};
   }
+  if(d.evitarRepetir) quitarRepetidos(mejor.pares, ok, costo, prev);
   return mejor;
+}
+// Intercambia rivales para que dos partidos no se enfrenten más de una vez (sin salirse de la tolerancia)
+function quitarRepetidos(pares, ok, costo, prev){
+  const k = (a,b) => a.pid < b.pid ? a.pid+'|'+b.pid : b.pid+'|'+a.pid;
+  const cnt = new Map(prev || []); pares.forEach(([a,b]) => cnt.set(k(a,b), (cnt.get(k(a,b))||0)+1));
+  const rep = (a,b,extra) => Math.max(0, (cnt.get(k(a,b))||0) + extra - 1);
+  for(let vuelta=0; vuelta<30; vuelta++){
+    let cambio = false;
+    for(let i=0;i<pares.length;i++){
+      const [a,b] = pares[i]; if((cnt.get(k(a,b))||0) < 2) continue;
+      for(let j=0;j<pares.length && (cnt.get(k(a,b))||0) >= 2;j++){
+        if(i===j) continue; const [c,e] = pares[j];
+        for(const [x1,y1,x2,y2] of [[a,c,b,e],[a,e,b,c]]){
+          if(!ok(x1,y1) || !ok(x2,y2)) continue;
+          const antes = rep(a,b,0) + rep(c,e,0);
+          cnt.set(k(a,b), cnt.get(k(a,b))-1); cnt.set(k(c,e), cnt.get(k(c,e))-1);
+          const despues = rep(x1,y1,1) + rep(x2,y2,1 + (k(x1,y1)===k(x2,y2)?1:0));
+          if(despues < antes){ pares[i] = [x1,y1]; pares[j] = [x2,y2]; cnt.set(k(x1,y1),(cnt.get(k(x1,y1))||0)+1); cnt.set(k(x2,y2),(cnt.get(k(x2,y2))||0)+1); cambio = true; break; }
+          cnt.set(k(a,b), cnt.get(k(a,b))+1); cnt.set(k(c,e), cnt.get(k(c,e))+1);
+        }
+        if(pares[i][0]!==a || pares[i][1]!==b) break;
+      }
+    }
+    if(!cambio) break;
+  }
+  if(prev) pares.forEach(([a,b]) => prev.set(k(a,b), (prev.get(k(a,b))||0)+1));
 }
 function asignarRondas(d){
   const K = Math.max(1, d.gallosPorPartido|0);
@@ -14078,10 +14111,10 @@ function hacerCotejo(d, semilla){
   const peleas = []; let sueltos = [];
   if(d.modo==='rondas'){
     const ar = asignarRondas(d);
-    const rondas = [...new Set(Object.values(ar))].sort((a,b)=>a-b);
+    const rondas = [...new Set(Object.values(ar))].sort((a,b)=>a-b); const prev = new Map();
     for(const rn of rondas){
       const gr = todos.filter(g=>ar[g.id]===rn);
-      const res = cotejarGrupo(gr, d, rng);
+      const res = cotejarGrupo(gr, d, rng, prev);
       const pares = ordenarSinRepetir(res.pares.slice().sort((x,y)=>(x[0].peso+x[1].peso)-(y[0].peso+y[1].peso)));
       pares.forEach(([a,b])=>peleas.push({ronda:rn, a, b}));
       sueltos = sueltos.concat(res.sueltos);
@@ -14247,6 +14280,7 @@ function vConfigDerby(d){
       <option value="libre" ${d.modo==='libre'?'selected':''}>Libre por peso</option>
       <option value="rondas" ${d.modo==='rondas'?'selected':''}>Por rondas (1 pelea por partido en cada ronda)</option></select></label>
     <label class="f"><span>Tolerancia de peso (${uDif()})</span><input type="number" step="any" min="0" id="d-tol" data-dset="tolerancia" data-type="dif" value="${tolVis(d.tolerancia)}"></label>
+    <label class="chk" style="grid-column:1/-1;align-items:flex-start"><input type="checkbox" id="d-rep" data-dset="evitarRepetir" ${d.evitarRepetir?'checked':''}> <span><b>Evitar que dos partidos se enfrenten más de una vez</b><br><span class="small muted">Cuando un partido lleva 4 o 5 entradas, el cotejo busca rivales distintos para cada gallo, siempre dentro de la tolerancia.</span></span></label>
     <label class="f"><span>Peso mínimo (${uPeso()})</span><input type="text" inputmode="decimal" id="d-pmin" data-dset="pesoMin" data-type="peso" value="${d.pesoMin!==''?esc(pesoInput(d.pesoMin)):''}" placeholder="opcional"></label>
     <label class="f"><span>Peso máximo (${uPeso()})</span><input type="text" inputmode="decimal" id="d-pmax" data-dset="pesoMax" data-type="peso" value="${d.pesoMax!==''?esc(pesoInput(d.pesoMax)):''}" placeholder="opcional"></label>
   </div>
@@ -14308,6 +14342,7 @@ function vPartidos(d){
         <label class="f"><span>Representante</span><input type="text" id="p-rep-${p.id}" data-pset="representante" data-pid="${p.id}" value="${esc(p.representante||'')}"></label>
         <label class="f"><span>Ciudad / rancho</span><input type="text" id="p-ciu-${p.id}" data-pset="ciudad" data-pid="${p.id}" value="${esc(p.ciudad||'')}"></label>
         <label class="f"><span>Teléfono</span><input type="tel" id="p-tel-${p.id}" data-pset="telefono" data-pid="${p.id}" value="${esc(p.telefono||'')}"></label>
+        <label class="f"><span>Grupo de compadres <span class="muted" style="font-weight:500">(no pelean entre ellos)</span></span><input type="text" id="p-gru-${p.id}" data-pset="grupo" data-pid="${p.id}" value="${esc(p.grupo||'')}" list="dl-grupos" placeholder="Ej. Compadres Ruiz"></label>
       </div>
       <div class="tw"><table>
         <thead><tr><th>#</th><th>Anillo / placa</th><th>Peso (${uPeso()})</th><th>Color / plumaje</th>${d.modo==='rondas'?'<th>Ronda</th>':''}<th>Nota</th><th></th></tr></thead>
@@ -14326,8 +14361,12 @@ function vPartidos(d){
   });
   // excepciones
   const nombre = id => { const p=d.partidos.find(x=>x.id===id); return p? p.nombre||'(sin nombre)' : '—'; };
-  h += `<div class="card"><div class="sec-h"><span class="sec-ic">${ICON.partidos}</span><h3>Excepciones: no se cotejan entre sí</h3></div>
-    <p class="small muted" style="margin:0 0 10px">Compadres, socios o partidos de la misma gallera que no deben pelear entre ellos.</p>
+  const grupos = {}; d.partidos.forEach(p=>{ const k = normGrupo(p.grupo); if(k){ (grupos[k] = grupos[k] || {t: String(p.grupo).trim(), ps: []}).ps.push(p.nombre||'(sin nombre)'); } });
+  const gl = Object.values(grupos);
+  h += `<datalist id="dl-grupos">${gl.map(g=>`<option value="${esc(g.t)}">`).join('')}</datalist>`;
+  h += `<div class="card"><div class="sec-h"><span class="sec-ic">${ICON.partidos}</span><h3>Compadres: no se cotejan entre sí</h3></div>
+    <p class="small muted" style="margin:0 0 10px">Hay dos formas. <b>Grupo de compadres:</b> escribe el mismo nombre de grupo en cada partido (arriba, en sus datos) y ninguno del grupo pelea contra otro del grupo, aunque cada uno lleve 4 o 5 entradas. <b>Por pareja:</b> elige dos partidos aquí abajo. Un partido nunca pelea contra sí mismo.</p>
+    ${gl.length ? `<div style="display:grid;gap:8px;margin:0 0 12px">${gl.map(g=>`<div class="chip" style="white-space:normal;justify-content:flex-start;padding:8px 12px;border-radius:12px"><b>👥 ${esc(g.t)}</b>&nbsp;·&nbsp;${g.ps.map(esc).join(', ')}${g.ps.length<2?' <span class="muted">(falta otro partido con este grupo)</span>':''}</div>`).join('')}</div>` : ''}
     <div class="row">
       <select id="ex-a" style="max-width:260px">${d.partidos.map(p=>`<option value="${p.id}">${esc(p.nombre||'(sin nombre)')}</option>`).join('')}</select>
       <span class="muted">con</span>
@@ -15655,7 +15694,7 @@ function vRedes(d){
 const EN_RED = !!window.__RED__;
 const EN_NUBE = !!window.__NUBE__;
 const EN_API = EN_RED || EN_NUBE;
-const API_MIN = 10;
+const API_MIN = 11;
 function nubeDB(){
   const docs = {}; const subs = []; let listo = false, rev = 0, timer = null, sinFuncion = false, nivel = '';
   const emitir = () => subs.forEach(f=>f());
@@ -15970,6 +16009,26 @@ function revisarAvisos(){
   const m = r.d.mensaje;
   if(m && m.en && !sonados['msg'+m.en] && Date.now()-m.en < 30*60000){ sonados['msg'+m.en] = 1; lsSet(LS+'-avsonado', sonados); avisarDispositivo('Mensaje del administrador', m.txt); }
 }
+function tarjetaWA(d){
+  const av = avisosDe(d), mg = mapaGallos(d), ord = ordenPend(d), app = (S.ajustes.app||'SE LLAMA A GANO').toUpperCase();
+  const filas = d.partidos.map(p=>{
+    const prox = ord.find(x=>(mg[x.a]&&mg[x.a].pid===p.id) || (mg[x.b]&&mg[x.b].pid===p.id));
+    const antes = prox ? ord.indexOf(prox) : 999; const yo = prox ? (mg[prox.a].pid===p.id ? mg[prox.a] : mg[prox.b]) : null;
+    return {p, prox, antes, yo};
+  }).filter(f=>f.prox).sort((a,b)=>a.antes-b.antes);
+  if(!filas.length) return '';
+  const msgD = f => `⏰ *${app}*\n${f.p.nombre}: *despierta tu gallo*${f.yo&&f.yo.anillo?' (anillo '+f.yo.anillo+')':''}.\nTu pelea es la *#${f.prox.num}*${f.antes>0?', faltan '+f.antes+' pelea'+(f.antes===1?'':'s')+' antes':''}. Estén atentos.`;
+  const msgA = f => `🪢 *${app}*\n${f.p.nombre}: *pasa a la zona de amarre* con tu gallo${f.yo&&f.yo.anillo?' (anillo '+f.yo.anillo+')':''}.\nPelea *#${f.prox.num}*, ${f.antes===0?'¡ya es la siguiente!':'faltan '+f.antes+' pelea'+(f.antes===1?'':'s')+'.'}`;
+  const txtTodos = ((S.vvDraft||{})['av-msg'] || (d.mensaje&&d.mensaje.txt) || '').trim();
+  const env = S.waEnv = S.waEnv || {};
+  const fila = f => { const tel = waNum(f.p.telefono), etapa = f.antes <= av.amarrar ? 'amarrar' : f.antes <= av.despertar ? 'despertar' : '';
+    const b = (tipo, et, txt) => tel ? `<a class="btn sm ${env[f.p.id+tipo]?'':'ok'}" target="_blank" rel="noopener" data-wa-env="${esc(f.p.id+tipo)}" href="${esc(waLink(f.p.telefono, txt))}">${env[f.p.id+tipo]?'✓ ':''}${et}</a>` : '';
+    return `<div class="wa-it"><div style="min-width:0"><b>${esc(f.p.nombre||'(sin nombre)')}</b> <span class="small muted">· pelea #${f.prox.num}${f.antes===0?' · <b>es la siguiente</b>':' · faltan '+f.antes}</span>${etapa?` <span class="chip ${etapa==='amarrar'?'bad':'warn'}">${etapa==='amarrar'?'🪢 Le toca amarrar':'⏰ Le toca despertar'}</span>`:''}${tel?'':' <span class="chip">Sin teléfono: agrégalo en Partidos</span>'}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${b('d','⏰ Despertar', msgD(f))}${b('a','🪢 Amarre', msgA(f))}${txtTodos?b('m','📣 Mensaje', `📣 *${app}*\n${txtTodos}`):''}</div></div>`; };
+  return `<details class="wa-avisos" ${filas.some(f=>f.antes<=av.despertar)?'open':''} style="margin-top:14px"><summary><b>📲 Avisar por WhatsApp</b> <span class="small muted">· un toque abre WhatsApp con el mensaje listo para cada partido</span></summary>
+    <p class="small muted" style="margin:8px 0">Los que les toca van primero. ${txtTodos?'El botón <b>📣 Mensaje</b> manda el mensaje de arriba a cada partido.':'Escribe un mensaje arriba para mandarlo también a todos por WhatsApp.'} Los botones ya mandados quedan con ✓.</p>
+    <div class="wa-lista">${filas.map(fila).join('')}</div></details>`;
+}
 function tarjetaAvisos(d){
   const av = avisosDe(d), m = d.mensaje;
   const op = (sel, v, max) => Array.from({length:max},(_,i)=>i+ (sel==='amarrar'?0:1)).map(n=>`<option value="${n}" ${v===n?'selected':''}>${n===0?'Cuando es la siguiente':n+' pelea'+(n===1?'':'s')+' antes'}</option>`).join('');
@@ -15981,6 +16040,7 @@ function tarjetaAvisos(d){
       <label class="f" style="margin:0"><span>🪢 Amarrar gallo</span><select id="av-a" data-act-change="av-a" ${av.on?'':'disabled'}>${op('amarrar', av.amarrar, 8)}</select></label></div>
     <div class="row" style="margin-top:12px;gap:8px;flex-wrap:nowrap"><input type="text" id="av-msg" placeholder="Mensaje para todos los partidos (ej. Pasen a pesaje)" style="flex:1;min-width:0" value="${esc((S.vvDraft||{})['av-msg']||'')}" data-enter="av-enviar"><button class="btn pri" data-act="av-enviar">📢 Enviar</button></div>
     ${m && m.txt ? `<p class="small muted" style="margin:6px 0 0">Último mensaje (${esc(new Date(m.en).toLocaleTimeString('es-MX',{hour:'numeric',minute:'2-digit'}))}): “${esc(m.txt)}” <button class="btn sm ghost" data-act="av-borrar">Quitar</button></p>` : ''}
+  ${tarjetaWA(d)}
   </div>`;
 }
 
@@ -16245,7 +16305,7 @@ function verificarSorteo(d){
   if(P && P.snap){ // con los pesos y reglas del momento de publicar
     const O = P.orig ? P.orig.pesos : P.snap.pesos;
     c.partidos.forEach(p=>{ p.gallos = p.gallos.filter(g=>!P.orig || O[g.id]); p.gallos.forEach(g=>{ if(O[g.id]) g.peso = O[g.id][0]; }); });
-    if(P.orig){ c.tolerancia = P.orig.tol; c.gallosPorPartido = P.orig.gpp; c.modo = P.orig.modo; }
+    if(P.orig){ c.tolerancia = P.orig.tol; c.gallosPorPartido = P.orig.gpp; c.modo = P.orig.modo; if(P.orig.exc) c.excepciones = P.orig.exc; if('rep' in P.orig) c.evitarRepetir = P.orig.rep; if(P.orig.grupos) c.partidos.forEach(p=>{ p.grupo = P.orig.grupos[p.id] || ''; }); }
   }
   hacerCotejo(c, P && P.semilla ? P.semilla : d.semilla);
   const ref = P && P.orig ? P.orig.peleas : d.peleas;
@@ -16259,7 +16319,7 @@ async function publicarCotejo(d){
   const f = new Date();
   const snap = snapCotejo(d);
   const todos = {}; d.partidos.forEach(p=>p.gallos.forEach(g=>{ todos[g.id] = [g.peso, g.anillo||'', p.id]; }));
-  const orig = {peleas: snap.peleas, pesos: todos, tol: d.tolerancia, gpp: d.gallosPorPartido, modo: d.modo};
+  const orig = {peleas: snap.peleas, pesos: todos, tol: d.tolerancia, gpp: d.gallosPorPartido, modo: d.modo, rep: !!d.evitarRepetir, exc: JSON.parse(JSON.stringify(d.excepciones||[])), grupos: Object.fromEntries(d.partidos.map(p=>[p.id, p.grupo||'']))};
   d.cotejoPub = {en: f.getTime(), folio: 'SLG-' + f.toISOString().slice(0,10).replace(/-/g,'') + '-' + huella.slice(0,5).toUpperCase(), semilla: d.semilla, semillaActual: d.semilla, huella, coincide: ver.ok, snap, orig};
   d.bitacora = d.bitacora || []; d.bitacora.push({f: f.getTime(), tipo:'publicado', motivo:'Cotejo publicado', cambios:[`Folio ${d.cotejoPub.folio} · sorteo No. ${d.semilla} · ${d.peleas.length} peleas · huella ${huella.slice(0,16)}`]});
   guardarDerby(d);
@@ -16288,8 +16348,9 @@ async function pdfActa(d){
   doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(80,86,96);
   doc.text(L1(`${fFecha(d.fecha)}${d.lugar?' · '+d.lugar:''}${a.palenque?' · '+a.palenque:''}`), 10, 43);
   const info = [['Folio', P.folio||'SIN PUBLICAR'], ['Sorteo No.', P.semilla||d.semilla||'—'], ['Publicado', P.en?new Date(P.en).toLocaleString('es-MX'):'—'], ['Huella digital (SHA-256)', P.huella||'—'],
-    ['Reglas', `${d.gallosPorPartido} gallos por partido · tolerancia ${fDif(d.tolerancia)} · ${d.modo==='rondas'?'por rondas':'libre por peso'}`],
+    ['Reglas', `${d.gallosPorPartido} gallos por partido · tolerancia ${fDif(d.tolerancia)} · ${d.modo==='rondas'?'por rondas':'libre por peso'}${d.evitarRepetir?' · sin repetir contrarios cuando se puede':''}`],
     ['Registro', `${d.partidos.length} partidos · ${d.partidos.reduce((s,p)=>s+p.gallos.length,0)} gallos · ${d.peleas.length} peleas`],
+    ['Grupos de compadres', (()=>{ const g = {}; d.partidos.forEach(p=>{ const k = normGrupo(p.grupo); if(k) (g[k] = g[k] || {t:String(p.grupo).trim(), ps:[]}).ps.push(p.nombre); }); return Object.values(g).map(x=>`${x.t}: ${x.ps.join(', ')}`).join('; ') || 'Ninguno'; })()],
     ['Excepciones', (d.excepciones||[]).map(([x,y])=>{ const px=d.partidos.find(p=>p.id===x), py=d.partidos.find(p=>p.id===y); return px&&py?`${px.nombre} no pelea con ${py.nombre}`:''; }).filter(Boolean).join('; ') || 'Ninguna'],
     ['Verificación', P.semilla ? (P.coincide ? `Con los mismos pesos, el sorteo No. ${P.semilla} da exactamente este cotejo.` : 'Cotejo con ajustes a mano antes de publicar.') : '—']];
   let y = tablaPDF(doc, {startY:48, body: info.map(r=>r.map(L1)), theme:'plain', styles:{fontSize:9, cellPadding:1.4}, columnStyles:{0:{fontStyle:'bold', cellWidth:44, textColor:[90,96,106]}, 1:{fontStyle:'bold'}}}, A, B, marco) + 4;
@@ -16588,6 +16649,7 @@ document.addEventListener('submit', async e => { if(e.target.id !== 'sus-f') ret
     location.href = 'envivo.html#perfil';
   }catch(_){ er.textContent = 'Sin conexión. Revisa tu internet.'; }
   finally{ b.disabled = false; b.textContent = 'Entrar'; } });
+document.addEventListener('click', e => { const a = e.target.closest('[data-wa-env]'); if(!a) return; (S.waEnv = S.waEnv || {})[a.dataset.waEnv] = Date.now(); setTimeout(()=>{ if(!a.textContent.startsWith('✓')){ a.textContent = '✓ ' + a.textContent; a.classList.remove('ok'); } }, 300); });
 document.addEventListener('keyup', e => { if(e.target && e.target.id==='ad-p' && e.getModifierState){ const m = $('#ad-mayus'); if(m) m.hidden = !e.getModifierState('CapsLock'); } });
 document.addEventListener('input', e => { if(e.target.id !== 'cta-q') return; const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('.cta-it').forEach(r => r.hidden = q && !r.dataset.q.includes(q)); });
 function tarjetaSolicitudes(x){
@@ -16770,7 +16832,8 @@ document.addEventListener('click', async e=>{
     case 'acc-cupo': try{ await accApi('accion', {pid:t.dataset.pid, accion:'cupo', n:+t.dataset.n}); }catch(e2){ toast(e2.message); } accCargar(); break;
     case 'acc-lib': try{ await accApi('accion', {pid:t.dataset.pid, accion:'liberar', disp:t.dataset.disp}); toast('Dispositivo quitado'); }catch(e2){ toast(e2.message); } accCargar(); break;
     case 'acc-x': try{ const r2 = await accApi('accion', {pid:t.dataset.pid, accion:t.dataset.a}); toast({'liberar-todos':'Listo: se sacó a todos','bloquear':'Acceso bloqueado','desbloquear':'Acceso desbloqueado','codigo':'Código de pantalla: '+(r2.acceso&&r2.acceso.codigo||'')}[t.dataset.a]||'Listo'); }catch(e2){ toast(e2.message); } accCargar(); break;
-    case 'cot-publicar': confirmar('Publicar cotejo oficial', 'Queda con <b>folio, número de sorteo y huella digital</b>. Desde ahora, cualquier cambio a las peleas, pesos o anillos necesita un <b>motivo</b> y queda en la bitácora que ven los partidos. Los resultados se capturan normal.', 'Publicar', async ()=>{ await publicarCotejo(d); toast('Cotejo publicado · Folio ' + d.cotejoPub.folio); }); break;
+    case 'cot-publicar': { const mgP = mapaGallos(d), enP = [...gallosEnPelea(d)].map(id=>mgP[id]).filter(Boolean); const sinAn = enP.filter(g=>!String(g.anillo||'').trim()).length, sinFo = EN_NUBE ? enP.filter(g=>!g.foto).length : 0;
+      confirmar('Publicar cotejo oficial', (sinAn||sinFo ? `<div class="chip warn" style="white-space:normal;display:block;padding:10px 12px;border-radius:10px;margin:0 0 10px">⚠️ Faltan datos: ${sinAn?`<b>${sinAn}</b> gallo${sinAn===1?'':'s'} sin número de anillo`:''}${sinAn&&sinFo?' y ':''}${sinFo?`<b>${sinFo}</b> sin foto`:''}. Para que sea lo más legal, anótalos antes de publicar (en Partidos).</div>` : '<div class="chip ok" style="display:block;padding:8px 12px;border-radius:10px;margin:0 0 10px">✓ Todos los gallos tienen anillo' + (EN_NUBE?' y foto':'') + '.</div>') + 'Queda con <b>folio, número de sorteo y huella digital</b>. Desde ahora, cualquier cambio a las peleas, pesos o anillos necesita un <b>motivo</b> y queda en la bitácora que ven los partidos. Los resultados se capturan normal.', 'Publicar', async ()=>{ await publicarCotejo(d); toast('Cotejo publicado · Folio ' + d.cotejoPub.folio); }); break; }
     case 'cot-corregir': modal(`<h3>Corregir cotejo publicado</h3><p class="small muted" style="margin:0">Escribe por qué se va a cambiar. Todo lo que cambies en los próximos 15 minutos queda en la bitácora con este motivo, y los partidos lo pueden ver.</p><label class="f"><span>Motivo</span><textarea id="cot-mot" rows="3" placeholder="Ej. El gallo anillo 125 no dio el peso en la báscula oficial; se cambia por el 127."></textarea></label><p class="err" id="cot-err"></p><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn pri" data-act="cot-motivo-ok">Abrir corrección</button></div>`); break;
     case 'cot-motivo-ok': { const m = ($('#cot-mot')||{}).value||''; if(m.trim().length < 8){ $('#cot-err').textContent = 'Escribe un motivo claro (mínimo 8 letras).'; break; }
       S.desb = {id:d.id, hasta: Date.now() + 15*60000, motivo: m.trim()}; d.bitacora = d.bitacora||[]; d.bitacora.push({f:Date.now(), tipo:'desbloqueo', motivo:m.trim(), cambios:[]}); cerrarModal(); guardarDerby(d); toast('Corrección abierta por 15 minutos'); break; }
@@ -16817,8 +16880,8 @@ document.addEventListener('click', async e=>{
       const body = {zelle:g('zelle'), whatsapp:g('wa'), banco:g('banco'), titular:g('tit'), cuenta:g('cta'), clabe:g('clabe'), tarjeta:g('tarj'), oxxo:g('oxxo'), nota:g('nota'), activa: !!($('#vv-v-act')||{}).checked};
       if(!body.whatsapp) body.whatsapp = S.ajustes.propTel||''; ventaLocal(body);
       const okV = await vvAccion('venta', body, 'Datos de pago guardados ✓ (tus clientes ya los ven)'); if(okV && S.vvDraft){ Object.keys(S.vvDraft).filter(k=>k.startsWith('vv-v-')).forEach(k=>delete S.vvDraft[k]); render(); } S.anT && (clearTimeout(S.anT), S.anT = null); break; }
-    case 'ev-editar': { const e0 = (S.vv.datos.eventos||[]).find(e=>e.id===t.dataset.id); if(!e0) break; modal(`<h3>Editar evento</h3><div class="grid g2" style="gap:8px 14px"><label class="f" style="grid-column:1/-1"><span>Nombre del evento</span><input type="text" id="ev-n" value="${esc(e0.nombre||'')}" placeholder="Ej. Derby de Gallos Tapachula"></label><label class="f"><span>Fecha</span><input type="date" id="ev-f" value="${esc(e0.fecha||'')}"></label><label class="f"><span>Hora</span><input type="text" id="ev-h" value="${esc(e0.hora||'')}" placeholder="Ej. 7:00 pm"></label><label class="f" style="grid-column:1/-1"><span>Lugar</span><input type="text" id="ev-l" value="${esc(e0.lugar||'')}" placeholder="Ej. Palenque de Tapachula"></label><label class="f"><span>Precio normal</span><input type="number" id="ev-p" inputmode="decimal" value="${e0.precio||''}"></label><label class="f"><span>Precio preventa (opcional)</span><input type="number" id="ev-pp" inputmode="decimal" value="${e0.precioPreventa||''}"></label><label class="f" style="grid-column:1/-1"><span>Preventa válida hasta (opcional)</span><input type="date" id="ev-ph" value="${esc(e0.preventaHasta||'')}"></label></div><label class="chk"><input type="checkbox" id="ev-v" ${e0.enVenta!==false?'checked':''}> Venta abierta (se puede comprar en la página)</label><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn pri" data-act="ev-guardar" data-id="${esc(e0.id||'')}">Guardar</button></div>`); break; }
-    case 'ev-guardar': { const g = id => (($('#'+id)||{}).value||'').trim(); const body = {id:t.dataset.id||undefined, nombre:g('ev-n'), fecha:g('ev-f'), hora:g('ev-h'), lugar:g('ev-l'), precio:g('ev-p'), precioPreventa:g('ev-pp'), preventaHasta:g('ev-ph'), enVenta: !!($('#ev-v')||{}).checked, cuando:''};
+    case 'ev-editar': { const e0 = (S.vv.datos.eventos||[]).find(e=>e.id===t.dataset.id); if(!e0) break; modal(`<h3>Editar evento</h3><div class="grid g2" style="gap:8px 14px"><label class="f" style="grid-column:1/-1"><span>Nombre del evento</span><input type="text" id="ev-n" value="${esc(e0.nombre||'')}" placeholder="Ej. Derby de Gallos Tapachula"></label><label class="f"><span>Fecha</span><input type="date" id="ev-f" value="${esc(e0.fecha||'')}"></label><label class="f"><span>Hora</span><input type="text" id="ev-h" value="${esc(e0.hora||'')}" placeholder="Ej. 7:00 pm"></label><label class="f" style="grid-column:1/-1"><span>Lugar</span><input type="text" id="ev-l" value="${esc(e0.lugar||'')}" placeholder="Ej. Palenque de Tapachula"></label><label class="f" style="grid-column:1/-1"><span>Derby que se transmite (para la tabla y peleas en vivo)</span><select id="ev-d"><option value="">Automático (el derby de esa fecha)</option>${Object.values(S.derbis).filter(x=>!x.stub&&!x.hist).sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'')).map(x=>`<option value="${esc(x.id)}" ${e0.derby===x.id?'selected':''}>${esc(x.nombre)} · ${esc(fFecha(x.fecha))}</option>`).join('')}</select></label><label class="f"><span>Precio normal</span><input type="number" id="ev-p" inputmode="decimal" value="${e0.precio||''}"></label><label class="f"><span>Precio preventa (opcional)</span><input type="number" id="ev-pp" inputmode="decimal" value="${e0.precioPreventa||''}"></label><label class="f" style="grid-column:1/-1"><span>Preventa válida hasta (opcional)</span><input type="date" id="ev-ph" value="${esc(e0.preventaHasta||'')}"></label></div><label class="chk"><input type="checkbox" id="ev-v" ${e0.enVenta!==false?'checked':''}> Venta abierta (se puede comprar en la página)</label><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn pri" data-act="ev-guardar" data-id="${esc(e0.id||'')}">Guardar</button></div>`); break; }
+    case 'ev-guardar': { const g = id => (($('#'+id)||{}).value||'').trim(); const body = {id:t.dataset.id||undefined, nombre:g('ev-n'), fecha:g('ev-f'), hora:g('ev-h'), lugar:g('ev-l'), derby:g('ev-d'), precio:g('ev-p'), precioPreventa:g('ev-pp'), preventaHasta:g('ev-ph'), enVenta: !!($('#ev-v')||{}).checked, cuando:''};
       if(!body.nombre){ toast('Escribe el nombre del evento'); break; } cerrarModal(); const j = await vvAccion(body.id ? 'evento-editar' : 'evento', body, body.id ? 'Evento guardado' : 'Evento creado'); if(j && j.id){ S.vvEv = j.id; render(); } break; }
     case 'ev-actual': confirmar('Poner en transmisión', 'Este evento será el que se ve en vivo. Los boletos de este evento podrán entrar; los de otros eventos tendrán que esperar a su día.', 'Poner en transmisión', ()=>vvAccion('evento-actual', {id:t.dataset.id}, 'Evento en transmisión')); break;
     case 'ev-venta': await vvAccion('evento-editar', {id:t.dataset.id, enVenta: t.dataset.v==='1'}, t.dataset.v==='1' ? 'Venta abierta' : 'Venta cerrada'); break;
@@ -16880,7 +16943,7 @@ document.addEventListener('click', async e=>{
     case 'vv-encender': t.disabled = true; t.textContent = 'Encendiendo…'; await vvAccion('encender', {}, 'Encendiendo. Tarda de 3 a 6 minutos.'); break;
     case 'vv-apagar': confirmar('Apagar transmisión', 'Se corta el video para todos y el servidor se borra para que <b>deje de cobrar</b>. Los boletos se quedan como están.', 'Apagar', ()=>vvAccion('apagar', {}, 'Transmisión apagada'), true); break;
     case 'vv-borrar-ip': confirmar('Borrar dirección fija', 'Dejas de pagar la dirección fija (unos 3 dólares al mes). La próxima vez que enciendas te saldrá un <b>servidor nuevo</b> y tendrás que cambiarlo en OBS.', 'Borrar', ()=>vvAccion('borrar-ip', {}, 'Dirección borrada'), true); break;
-    case 'vv-nuevo-evento': { const a = agenda ? (agenda().eventos||[]).filter(e2=>e2.fecha>=new Date().toISOString().slice(0,10)).sort((p,q)=>p.fecha.localeCompare(q.fecha))[0] : null; const e0 = a ? {nombre:a.nombre||'', fecha:a.fecha||'', hora:a.hora||'', lugar:a.lugar||''} : {}; modal(`<h3>Nuevo evento</h3><div class="grid g2" style="gap:8px 14px"><label class="f" style="grid-column:1/-1"><span>Nombre del evento</span><input type="text" id="ev-n" value="${esc(e0.nombre||'')}" placeholder="Ej. Derby de Gallos Tapachula"></label><label class="f"><span>Fecha</span><input type="date" id="ev-f" value="${esc(e0.fecha||'')}"></label><label class="f"><span>Hora</span><input type="text" id="ev-h" value="${esc(e0.hora||'')}" placeholder="Ej. 7:00 pm"></label><label class="f" style="grid-column:1/-1"><span>Lugar</span><input type="text" id="ev-l" value="${esc(e0.lugar||'')}" placeholder="Ej. Palenque de Tapachula"></label><label class="f"><span>Precio normal</span><input type="number" id="ev-p" inputmode="decimal" value="${e0.precio||''}"></label><label class="f"><span>Precio preventa (opcional)</span><input type="number" id="ev-pp" inputmode="decimal" value="${e0.precioPreventa||''}"></label><label class="f" style="grid-column:1/-1"><span>Preventa válida hasta (opcional)</span><input type="date" id="ev-ph" value="${esc(e0.preventaHasta||'')}"></label></div><label class="chk"><input type="checkbox" id="ev-v" ${e0.enVenta!==false?'checked':''}> Venta abierta (se puede comprar en la página)</label><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn pri" data-act="ev-guardar" data-id="${esc(e0.id||'')}">Guardar</button></div>`); break; }
+    case 'vv-nuevo-evento': { const a = agenda ? (agenda().eventos||[]).filter(e2=>e2.fecha>=new Date().toISOString().slice(0,10)).sort((p,q)=>p.fecha.localeCompare(q.fecha))[0] : null; const e0 = a ? {nombre:a.nombre||'', fecha:a.fecha||'', hora:a.hora||'', lugar:a.lugar||''} : {}; modal(`<h3>Nuevo evento</h3><div class="grid g2" style="gap:8px 14px"><label class="f" style="grid-column:1/-1"><span>Nombre del evento</span><input type="text" id="ev-n" value="${esc(e0.nombre||'')}" placeholder="Ej. Derby de Gallos Tapachula"></label><label class="f"><span>Fecha</span><input type="date" id="ev-f" value="${esc(e0.fecha||'')}"></label><label class="f"><span>Hora</span><input type="text" id="ev-h" value="${esc(e0.hora||'')}" placeholder="Ej. 7:00 pm"></label><label class="f" style="grid-column:1/-1"><span>Lugar</span><input type="text" id="ev-l" value="${esc(e0.lugar||'')}" placeholder="Ej. Palenque de Tapachula"></label><label class="f" style="grid-column:1/-1"><span>Derby que se transmite (para la tabla y peleas en vivo)</span><select id="ev-d"><option value="">Automático (el derby de esa fecha)</option>${Object.values(S.derbis).filter(x=>!x.stub&&!x.hist).sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'')).map(x=>`<option value="${esc(x.id)}" ${e0.derby===x.id?'selected':''}>${esc(x.nombre)} · ${esc(fFecha(x.fecha))}</option>`).join('')}</select></label><label class="f"><span>Precio normal</span><input type="number" id="ev-p" inputmode="decimal" value="${e0.precio||''}"></label><label class="f"><span>Precio preventa (opcional)</span><input type="number" id="ev-pp" inputmode="decimal" value="${e0.precioPreventa||''}"></label><label class="f" style="grid-column:1/-1"><span>Preventa válida hasta (opcional)</span><input type="date" id="ev-ph" value="${esc(e0.preventaHasta||'')}"></label></div><label class="chk"><input type="checkbox" id="ev-v" ${e0.enVenta!==false?'checked':''}> Venta abierta (se puede comprar en la página)</label><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn pri" data-act="ev-guardar" data-id="${esc(e0.id||'')}">Guardar</button></div>`); break; }
     case 'vv-evento-ok': { const nombre = ($('#vv-en')||{}).value||''; const precio = ($('#vv-ep')||{}).value||0; const cuando = ($('#vv-ec')||{}).value||''; cerrarModal(); await vvAccion('evento', {nombre, precio, cuando}, 'Evento creado'); S.anT && (clearTimeout(S.anT), S.anT = null); break; }
     case 'vv-terminar': confirmar('Terminar evento', 'Los boletos de este evento dejan de servir y se corta el video a quien esté viendo.', 'Terminar', ()=>vvAccion('evento-editar', {activo:false}, 'Evento terminado'), true); break;
     case 'vv-reabrir': await vvAccion('evento-editar', {activo:true}, 'Evento reabierto'); break;

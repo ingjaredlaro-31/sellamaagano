@@ -13984,7 +13984,7 @@ function comodinesPDF(doc, y, d, A, B, marco){
 }
 function sinPareja(d){
   const en = gallosEnPelea(d), out=[];
-  d.partidos.forEach(p=>p.gallos.forEach(g=>{ if(!en.has(g.id) && g.peso!=='' && g.peso!=null && !isNaN(g.peso)) out.push(g.id); }));
+  d.partidos.forEach(p=>p.gallos.forEach(g=>{ if(!en.has(g.id) && g.peso!=='' && g.peso!=null && !isNaN(g.peso) && !(d.obAparte && g.ob)) out.push(g.id); }));
   return out;
 }
 function problemas(d, ga, gb){
@@ -14137,7 +14137,7 @@ function hacerCotejo(d, semilla){
   marcarPesosOblig(d);
   const rng = rngDe(semilla);
   const mg = mapaGallos(d);
-  const todos = Object.values(mg).filter(g=>g.peso!==''&&g.peso!=null&&!isNaN(g.peso));
+  const todos = Object.values(mg).filter(g=>g.peso!==''&&g.peso!=null&&!isNaN(g.peso) && !(d.obAparte && g.ob));
   const peleas = []; let sueltos = [];
   if(d.modo==='rondas'){
     const ar = asignarRondas(d);
@@ -14320,6 +14320,7 @@ function vConfigDerby(d){
       <option value="rondas" ${d.modo==='rondas'?'selected':''}>Por rondas (1 pelea por partido en cada ronda)</option></select></label>
     <label class="f"><span>Tolerancia de peso (${uDif()})</span><input type="number" step="any" min="0" id="d-tol" data-dset="tolerancia" data-type="dif" value="${tolVis(d.tolerancia)}"></label>
     <label class="f"><span>Pesos obligatorios exactos (${uPeso()})</span><input type="text" id="d-pob" data-dset="pesosOblig" data-type="lista" value="${esc((d.pesosOblig||[]).join(', '))}" placeholder="Ej. 2000, 2100"><small class="muted" style="display:block;margin-top:4px">Al cotejar, a cada partido se le marca como obligatorio su gallo de cada peso. Pelean al último: el primer peso en la penúltima ronda y el segundo en la última (5 gallos: 2000 en ronda 4 y 2100 en ronda 5).</small></label>
+    <label class="chk" style="grid-column:1/-1;align-items:flex-start"><input type="checkbox" id="d-obap" data-dset="obAparte" ${d.obAparte?'checked':''}> <span><b>Los obligatorios no se cotejan</b><br><span class="small muted">Se sortean solo los demás gallos. Los obligatorios quedan aparte (no salen en el rol ni como comodines).</span></span></label>
     <label class="f"><span>Gallos obligatorios por partido</span><input type="number" min="0" max="10" id="d-obl" data-dset="obligatorios" data-type="num" value="${d.obligatorios||0}"><small class="muted" style="display:block;margin-top:4px">Marca en cada partido sus gallos <b>Oblig.</b>: solo pelean contra otro obligatorio y <b>pelean al último</b> (en modo por rondas, en las últimas rondas; ej. 5 gallos con 2 obligatorios = rondas 4 y 5). 0 = no hay.</small></label>
     <label class="chk" style="grid-column:1/-1;align-items:flex-start"><input type="checkbox" id="d-rep" data-dset="evitarRepetir" ${d.evitarRepetir?'checked':''}> <span><b>Evitar que dos partidos se enfrenten más de una vez</b><br><span class="small muted">Cuando un partido lleva 4 o 5 entradas, el cotejo busca rivales distintos para cada gallo, siempre dentro de la tolerancia.</span></span></label>
     <label class="f"><span>Peso mínimo (${uPeso()})</span><input type="text" inputmode="decimal" id="d-pmin" data-dset="pesoMin" data-type="peso" value="${d.pesoMin!==''?esc(pesoInput(d.pesoMin)):''}" placeholder="opcional"></label>
@@ -16349,7 +16350,7 @@ function verificarSorteo(d){
   if(P && P.snap){ // con los pesos y reglas del momento de publicar
     const O = P.orig ? P.orig.pesos : P.snap.pesos;
     c.partidos.forEach(p=>{ p.gallos = p.gallos.filter(g=>!P.orig || O[g.id]); p.gallos.forEach(g=>{ if(O[g.id]){ g.peso = O[g.id][0]; if(O[g.id].length>3) g.ob = !!O[g.id][3]; } }); });
-    if(P.orig){ c.tolerancia = P.orig.tol; c.gallosPorPartido = P.orig.gpp; c.modo = P.orig.modo; if(P.orig.exc) c.excepciones = P.orig.exc; if('rep' in P.orig) c.evitarRepetir = P.orig.rep; if(P.orig.pob) c.pesosOblig = P.orig.pob; if(P.orig.grupos) c.partidos.forEach(p=>{ p.grupo = P.orig.grupos[p.id] || ''; }); }
+    if(P.orig){ c.tolerancia = P.orig.tol; c.gallosPorPartido = P.orig.gpp; c.modo = P.orig.modo; if(P.orig.exc) c.excepciones = P.orig.exc; if('rep' in P.orig) c.evitarRepetir = P.orig.rep; if(P.orig.pob) c.pesosOblig = P.orig.pob; if('oba' in P.orig) c.obAparte = P.orig.oba; if(P.orig.grupos) c.partidos.forEach(p=>{ p.grupo = P.orig.grupos[p.id] || ''; }); }
   }
   hacerCotejo(c, P && P.semilla ? P.semilla : d.semilla);
   const ref = P && P.orig ? P.orig.peleas : d.peleas;
@@ -16363,7 +16364,7 @@ async function publicarCotejo(d){
   const f = new Date();
   const snap = snapCotejo(d);
   const todos = {}; d.partidos.forEach(p=>p.gallos.forEach(g=>{ todos[g.id] = [g.peso, g.anillo||'', p.id, g.ob?1:0]; }));
-  const orig = {peleas: snap.peleas, pesos: todos, tol: d.tolerancia, gpp: d.gallosPorPartido, modo: d.modo, rep: !!d.evitarRepetir, pob: (d.pesosOblig||[]).slice(), exc: JSON.parse(JSON.stringify(d.excepciones||[])), grupos: Object.fromEntries(d.partidos.map(p=>[p.id, p.grupo||'']))};
+  const orig = {peleas: snap.peleas, pesos: todos, tol: d.tolerancia, gpp: d.gallosPorPartido, modo: d.modo, rep: !!d.evitarRepetir, pob: (d.pesosOblig||[]).slice(), oba: !!d.obAparte, exc: JSON.parse(JSON.stringify(d.excepciones||[])), grupos: Object.fromEntries(d.partidos.map(p=>[p.id, p.grupo||'']))};
   d.cotejoPub = {en: f.getTime(), folio: 'SLG-' + f.toISOString().slice(0,10).replace(/-/g,'') + '-' + huella.slice(0,5).toUpperCase(), semilla: d.semilla, semillaActual: d.semilla, huella, coincide: ver.ok, snap, orig};
   d.bitacora = d.bitacora || []; d.bitacora.push({f: f.getTime(), tipo:'publicado', motivo:'Cotejo publicado', cambios:[`Folio ${d.cotejoPub.folio} · sorteo No. ${d.semilla} · ${d.peleas.length} peleas · huella ${huella.slice(0,16)}`]});
   guardarDerby(d);

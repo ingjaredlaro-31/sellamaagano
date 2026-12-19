@@ -351,6 +351,37 @@ async function adminCodigoCorreo(req, context) {
   return J({ ok: true, a: tapar(correoAdmin()) });
 }
 
+
+/* ============================== EN VIVO: marcador del derby para quien tiene acceso ============================== */
+async function vivoMarcador(req) {
+  let b = {}; try { b = await req.json(); } catch {}
+  const c = await cfgVivo(); normEventos(c);
+  let evId = null, ok = false;
+  const s = await leerSesion(c, String(b.token || ""));
+  if (s && s.u) { const t = await vivo().get(kB(s.u), { type: "json" }); if (t && !t.bloqueado) { ok = true; evId = s.ev || t.evento; } }
+  if (!ok && b.cta) {
+    const u = await cuentaDe(c, String(b.cta)); if (u) {
+      const mt = claveTel(u.tel); const bs = (await boletos()).filter(x => !x.bloqueado && (x.cuenta === u.id || (mt && claveTel(x.tel) === mt)));
+      const pref = bs.find(x => x.evento === b.evento) || bs[0]; if (pref) { ok = true; evId = pref.evento; }
+    }
+  }
+  if (!ok) return J({ ok: false, motivo: "sin-acceso" }, 403);
+  const ev = (c.eventos || []).find(x => x.id === evId) || c.evento || {};
+  const { e } = await leer();
+  const ders = Object.entries(e.docs || {}).filter(([k, v]) => k.startsWith("derbis/") && v && !e.borr[k] && !v.hist).map(([, v]) => v);
+  let d = (ev.derby && ders.find(x => x.id === ev.derby)) || ders.filter(x => ev.fecha && x.fecha === ev.fecha && (x.peleas || []).length).sort((a, z) => (z.actualizado || 0) - (a.actualizado || 0))[0]
+    || ders.filter(x => (x.peleas || []).length).sort((a, z) => (z.actualizado || 0) - (a.actualizado || 0))[0];
+  if (!d) return J({ ok: true, derby: null });
+  const aj = e.docs["ajustes/general"] || {};
+  const gallos = {};
+  (d.partidos || []).forEach(p => (p.gallos || []).forEach(g => { gallos[g.id] = { p: p.id, an: g.anillo || "", pe: g.peso, co: g.color || "", f: g.foto || "" }; }));
+  return J({ ok: true, unidad: aj.unidad || "g", derby: {
+    id: d.id, nombre: d.nombre, fecha: d.fecha, lugar: d.lugar || "", puntos: d.puntos || { g: 1, t: 0.5, p: 0 }, desempate: d.desempate || "tiempo", enTurno: d.enTurno || null,
+    partidos: (d.partidos || []).map(p => ({ id: p.id, n: p.nombre || "" })), gallos,
+    peleas: (d.peleas || []).map(x => ({ id: x.id, n: x.num, r: x.ronda, a: x.a, b: x.b, res: x.res || null, t: x.tiempo ?? null, s: x.saltada || 0 })),
+  } }, 200, { "Cache-Control": "no-store" });
+}
+
 async function apiRespaldos(req) {
   if (!(await adminDe(req))) return J({ error: "permiso" }, 403);
   const { blobs } = await datos().list({ prefix: "respaldos/" });
@@ -397,6 +428,7 @@ function camposEvento(e, b) {
   if (b.hora != null) e.hora = t("hora", 30);
   if (b.lugar != null) e.lugar = t("lugar", 80);
   if (b.cuando != null) e.cuando = t("cuando", 80);
+  if (b.derby != null) e.derby = t("derby", 60);
 }
 function precioDe(e) {
   const pre = Number(e.precioPreventa) || 0;
@@ -1054,7 +1086,7 @@ export default async (req, context) => {
     if (ruta === "todo" && req.method === "GET") return await apiTodo(req, url);
     if (ruta === "doc") return await apiDoc(req, url);
     if (ruta === "admin/restablecer" && req.method === "POST") return await adminRestablecer(req, context);
-    if (ruta === "info") return J({ modo: "nube", app: "SE LLAMA A GANO", vivo: true, version: 10, correo: correoListo() });
+    if (ruta === "info") return J({ modo: "nube", app: "SE LLAMA A GANO", vivo: true, version: 11, correo: correoListo() });
     if (ruta === "respaldos") return await apiRespaldos(req);
     if (ruta.startsWith("respaldo/")) return await apiRespaldo(req, decodeURIComponent(ruta.slice(9)));
     if (ruta === "vivo/jwks") {
@@ -1109,6 +1141,7 @@ export default async (req, context) => {
     if (ruta === "cuenta/registro" && req.method === "POST") return await cuentaRegistro(req, context);
     if (ruta === "cuenta/entrar" && req.method === "POST") return await cuentaEntrar(req, context);
     if (ruta === "cuenta/mis" && req.method === "POST") return await cuentaMis(req);
+    if (ruta === "vivo/marcador" && req.method === "POST") return await vivoMarcador(req);
     if (ruta === "cuenta/perfil" && req.method === "POST") return await cuentaPerfil(req);
     if (ruta === "cuenta/clave" && req.method === "POST") return await cuentaClave(req);
     if (ruta === "cuenta/codigo" && req.method === "POST") return await cuentaCodigo(req);

@@ -685,6 +685,7 @@ html[data-letra="chica"]{font-size:14px} html[data-letra="grande"]{font-size:18.
 .wa-avisos > summary::-webkit-details-marker{display:none}
 .wa-lista{display:grid;gap:8px}
 .wa-it{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.ob-tag{display:inline-block;vertical-align:middle;margin-left:6px;font-size:.66rem;font-weight:800;letter-spacing:.06em;padding:2px 7px;border-radius:6px;background:#b8860b;color:#fff;line-height:1.3}
 .cta-it{display:grid;grid-template-columns:auto 1fr auto;gap:6px 12px;align-items:start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
 .cta-av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:linear-gradient(90deg,#c62828 50%,#1f7a45 50%);overflow:hidden;flex:none}.cta-av img{width:100%;height:100%;object-fit:cover}
 .cta-a{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -14081,9 +14082,11 @@ function quitarRepetidos(pares, ok, costo, prev){
   }
   if(prev) pares.forEach(([a,b]) => prev.set(k(a,b), (prev.get(k(a,b))||0)+1));
 }
+// cuántos gallos obligatorios por partido: lo de Reglas, o si no lo pusieron, lo que marcaron
+function numOblig(d){ const m = Math.max(0, ...d.partidos.map(p=>p.gallos.filter(g=>g.ob).length)); return m ? Math.max(d.obligatorios|0, m) : 0; }
 function asignarRondas(d){
-  const K = Math.max(1, d.gallosPorPartido|0), N = Math.min(K, d.obligatorios|0);
-  const usaOb = N>0 && d.partidos.some(p=>p.gallos.some(g=>g.ob));
+  const K = Math.max(1, d.gallosPorPartido|0), N = Math.min(K, numOblig(d));
+  const usaOb = N>0;
   const r = {};
   d.partidos.forEach(p=>{
     const gs = p.gallos.filter(g=>g.peso!==''&&g.peso!=null&&!isNaN(g.peso));
@@ -14091,9 +14094,9 @@ function asignarRondas(d){
     gs.forEach(g=>{ if(g.ronda && g.ronda<=K){ r[g.id]=g.ronda; fijos.add(g.ronda); } });
     const libres = []; for(let k=1;k<=K;k++) if(!fijos.has(k)) libres.push(k);
     const sueltos = gs.filter(g=>!(g.ronda && g.ronda<=K)).sort((a,b)=>a.peso-b.peso);
-    if(usaOb){ // rondas obligatorias: los obligatorios van en las primeras N rondas y los libres después
+    if(usaOb){ // los obligatorios pelean al último: van en las últimas N rondas y los libres antes
       let extra = K + 1;
-      const lo = libres.filter(k=>k<=N), ll = libres.filter(k=>k>N);
+      const lo = libres.filter(k=>k>K-N), ll = libres.filter(k=>k<=K-N);
       sueltos.filter(g=>g.ob).forEach((g,i)=>{ r[g.id] = lo[i] ?? (ll.length > sueltos.filter(x=>!x.ob).length ? ll.pop() : extra++); });
       sueltos.filter(g=>!g.ob).forEach((g,i)=>{ r[g.id] = ll[i] ?? extra++; });
     } else sueltos.forEach((g,i)=>{ r[g.id] = libres[i] ?? (K + 1 + i); });
@@ -14126,9 +14129,18 @@ function hacerCotejo(d, semilla){
       pares.forEach(([a,b])=>peleas.push({ronda:rn, a, b}));
       sueltos = sueltos.concat(res.sueltos);
     }
+    // con gallos obligatorios: los que quedaron sin pelea en su ronda se buscan rival entre rondas (siempre obligatorio vs obligatorio y dentro de la tolerancia)
+    if(numOblig(d)>0 && sueltos.length>1){
+      const res = cotejarGrupo(sueltos, d, rng, prev);
+      res.pares.forEach(([a,b])=>peleas.push({ronda:Math.max(ar[a.id], ar[b.id]), a, b}));
+      sueltos = res.sueltos;
+      peleas.sort((x,y)=>x.ronda-y.ronda);
+    }
   } else {
     const res = cotejarGrupo(todos, d, rng);
-    const pares = ordenarSinRepetir(res.pares.slice().sort((x,y)=>(x[0].peso+x[1].peso)-(y[0].peso+y[1].peso)));
+    const srt = l => l.sort((x,y)=>(x[0].peso+x[1].peso)-(y[0].peso+y[1].peso));
+    const hayOb = res.pares.some(x=>x[0].ob);
+    const pares = hayOb ? ordenarSinRepetir(srt(res.pares.filter(x=>!x[0].ob))).concat(ordenarSinRepetir(srt(res.pares.filter(x=>x[0].ob)))) : ordenarSinRepetir(srt(res.pares.slice()));
     pares.forEach(([a,b])=>peleas.push({ronda:1, a, b}));
     sueltos = res.sueltos;
   }
@@ -14287,7 +14299,7 @@ function vConfigDerby(d){
       <option value="libre" ${d.modo==='libre'?'selected':''}>Libre por peso</option>
       <option value="rondas" ${d.modo==='rondas'?'selected':''}>Por rondas (1 pelea por partido en cada ronda)</option></select></label>
     <label class="f"><span>Tolerancia de peso (${uDif()})</span><input type="number" step="any" min="0" id="d-tol" data-dset="tolerancia" data-type="dif" value="${tolVis(d.tolerancia)}"></label>
-    <label class="f"><span>Pesos / rondas obligatorias por partido</span><input type="number" min="0" max="10" id="d-obl" data-dset="obligatorios" data-type="num" value="${d.obligatorios||0}"><small class="muted" style="display:block;margin-top:4px">Los gallos marcados como <b>Oblig.</b> solo pelean contra otro obligatorio. En modo <b>por rondas</b> pelean en las primeras rondas (ej. 3 = rondas 1, 2 y 3) y los demás gallos después. 0 = no hay.</small></label>
+    <label class="f"><span>Gallos obligatorios por partido</span><input type="number" min="0" max="10" id="d-obl" data-dset="obligatorios" data-type="num" value="${d.obligatorios||0}"><small class="muted" style="display:block;margin-top:4px">Marca en cada partido sus gallos <b>Oblig.</b>: solo pelean contra otro obligatorio y <b>pelean al último</b> (en modo por rondas, en las últimas rondas; ej. 5 gallos con 2 obligatorios = rondas 4 y 5). 0 = no hay.</small></label>
     <label class="chk" style="grid-column:1/-1;align-items:flex-start"><input type="checkbox" id="d-rep" data-dset="evitarRepetir" ${d.evitarRepetir?'checked':''}> <span><b>Evitar que dos partidos se enfrenten más de una vez</b><br><span class="small muted">Cuando un partido lleva 4 o 5 entradas, el cotejo busca rivales distintos para cada gallo, siempre dentro de la tolerancia.</span></span></label>
     <label class="f"><span>Peso mínimo (${uPeso()})</span><input type="text" inputmode="decimal" id="d-pmin" data-dset="pesoMin" data-type="peso" value="${d.pesoMin!==''?esc(pesoInput(d.pesoMin)):''}" placeholder="opcional"></label>
     <label class="f"><span>Peso máximo (${uPeso()})</span><input type="text" inputmode="decimal" id="d-pmax" data-dset="pesoMax" data-type="peso" value="${d.pesoMax!==''?esc(pesoInput(d.pesoMax)):''}" placeholder="opcional"></label>
@@ -14418,14 +14430,14 @@ function vCotejo(d){
     const rondas = [...new Set(d.peleas.map(p=>p.ronda))].sort((a,b)=>a-b);
     for(const rn of rondas){
       const ps = d.peleas.filter(p=>p.ronda===rn);
-      h += `<div class="card" style="padding:0;overflow:hidden">${d.modo==='rondas'||rondas.length>1?`<div class="ronda-h">Ronda ${rn}<span class="sp"></span><span class="chip">${ps.length} peleas</span></div>`:''}`;
+      h += `<div class="card" style="padding:0;overflow:hidden">${d.modo==='rondas'||rondas.length>1?`<div class="ronda-h">Ronda ${rn}${ps.some(x=>{ const g = mapaGallos(d)[x.a]; return g && g.ob; }) ? ' <span class="ob-tag">OBLIGATORIO</span>' : ''}<span class="sp"></span><span class="chip">${ps.length} peleas</span></div>`:''}`;
       h += ps.map(p=>{
         const A = mg[p.a], B = mg[p.b];
         const pr = problemas(d,A,B);
         const dif = A&&B ? Math.abs(A.peso-B.peso) : 0;
         const nivel = pr.length ? 'bad' : dif > d.tolerancia*0.66 ? 'warn' : 'ok';
         const slot = (G, lado) => `<button class="slot ${lado} ${S.pick&&S.pick.pelea===p.id&&S.pick.lado===lado?'picked':''}" data-act="pick" data-pelea="${p.id}" data-lado="${lado}" ${p.res?'disabled title="Ya tiene resultado"':''}>
-          <b>${G?esc(G.pnombre||'(sin nombre)'):'—'}</b><small>${G?`${G.anillo?'Anillo '+esc(G.anillo)+' · ':''}${fPeso(G.peso)}${G.color?' · '+esc(G.color):''}`:''}</small></button>`;
+          <b>${G?esc(G.pnombre||'(sin nombre)'):'—'}${G&&G.ob?' <span class="ob-tag">OBLIGATORIO</span>':''}</b><small>${G?`${G.anillo?'Anillo '+esc(G.anillo)+' · ':''}${fPeso(G.peso)}${G.color?' · '+esc(G.color):''}`:''}</small></button>`;
         const pct = Math.min(100, d.tolerancia ? dif/d.tolerancia*100 : 0);
         return `<div class="pareo"><div class="medal">${p.num}</div>${slot(A,'a')}<div class="vs">VS</div>${slot(B,'b')}
           <div class="dif"><span class="chip ${nivel}">${fDif(dif)}</span><span class="dbar" title="Diferencia contra la tolerancia"><i style="width:${pct}%;background:var(--${nivel})"></i></span>${pr.map(x=>`<span class="chip bad">${x}</span>`).join('')}
@@ -14474,7 +14486,7 @@ function vPeleas(d){
   let h = `<div class="head"><div><div class="eyebrow">${esc(d.nombre)}</div><h2>Peleas</h2><p>${hechas} de ${d.peleas.length} jugadas. Toca una pelea de la lista para verla en el marcador; esa misma sale en la pantalla del público.</p></div>
     <div class="row"><button class="btn" data-act="qr-abrir">${ICON.qr} Buscar gallo</button><button class="btn" data-act="pantalla-on">${ICON.tv} Pantalla para el público</button>${(window.__OFFLINE__||!window.claude)?`<a class="btn" href="#pantalla" target="_blank" rel="noopener">${ICON.tv} Abrir en otra ventana</a>`:''}</div></div>
   <div class="marcador">
-    <div class="mc-top"><b>Pelea ${p.num}</b>${d.modo==='rondas'?`<span>· Ronda ${p.ronda}</span>`:''}<span>· Diferencia ${fDif(dif)}</span>
+    <div class="mc-top"><b>Pelea ${p.num}</b>${d.modo==='rondas'?`<span>· Ronda ${p.ronda}</span>`:''}${(mapaGallos(d)[p.a]||{}).ob?' <span class="ob-tag">OBLIGATORIO</span>':''}<span>· Diferencia ${fDif(dif)}</span>
       <span class="nav">${btnVoz('mc-btn')}${VOZ.on?`<button class="mc-btn" data-act="voz-repetir">Anunciar</button>`:''}<button class="mc-btn" data-act="nav-pelea" data-dir="-1" aria-label="Pelea anterior">‹ Ant.</button><button class="mc-btn" data-act="nav-pelea" data-dir="1" aria-label="Pelea siguiente">Sig. ›</button></span></div>
     <div class="ring">${esq(A,'a')}
       <div class="centro"><div class="vsm">VS</div><div class="reloj ${corriendo?'run':''}" id="reloj">${fTiempo(tVal||0)}</div>
@@ -14689,7 +14701,7 @@ function csvTabla(d){
 function hojaImprimir(d){
   const a = S.ajustes, mg = mapaGallos(d), t = calcularTabla(d);
   const rondas = [...new Set(d.peleas.map(p=>p.ronda))].sort((x,y)=>x-y);
-  const pel = rondas.map(rn=>`${rondas.length>1?`<h3>Ronda ${rn}</h3>`:''}<table><thead><tr><th>#</th><th>${esc(a.ladoA)}</th><th>Anillo</th><th>Peso</th><th>${esc(a.ladoB)}</th><th>Anillo</th><th>Peso</th><th>Dif.</th><th>Resultado</th><th>Tiempo</th></tr></thead><tbody>${
+  const pel = rondas.map(rn=>`${rondas.length>1?`<h3>Ronda ${rn}${d.peleas.some(x=>x.ronda==rn && (mapaGallos(d)[x.a]||{}).ob)?' · OBLIGATORIA':''}</h3>`:''}<table><thead><tr><th>#</th><th>${esc(a.ladoA)}</th><th>Anillo</th><th>Peso</th><th>${esc(a.ladoB)}</th><th>Anillo</th><th>Peso</th><th>Dif.</th><th>Resultado</th><th>Tiempo</th></tr></thead><tbody>${
     d.peleas.filter(p=>p.ronda===rn).map(p=>{const A=mg[p.a]||{},B=mg[p.b]||{};return `<tr><td>${p.num}</td><td>${esc(A.pnombre)}</td><td>${esc(A.anillo||'')}</td><td>${fPeso(A.peso)}</td><td>${esc(B.pnombre)}</td><td>${esc(B.anillo||'')}</td><td>${fPeso(B.peso)}</td><td>${fDif(Math.abs((A.peso||0)-(B.peso||0)))}</td><td>${p.res?resTxt(p):''}</td><td>${p.tiempo!=null?fTiempo(p.tiempo):''}</td></tr>`;}).join('')}</tbody></table>`).join('');
   const part = `<table><thead><tr><th>#</th><th>Partido</th><th>Representante</th><th>Gallos (peso)</th></tr></thead><tbody>${d.partidos.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.nombre)}</td><td>${esc(p.representante||'')}</td><td>${p.gallos.map(g=>`${g.anillo?esc(g.anillo)+': ':''}${fPeso(g.peso)}`).join(' · ')}</td></tr>`).join('')}</tbody></table>`;
   const tab = `<table><thead><tr><th>Lugar</th><th>Partido</th><th>Puntos</th><th>G</th><th>T</th><th>P</th><th>Tiempo</th><th>Premio</th></tr></thead><tbody>${t.map(f=>`<tr><td>${f.lugar}</td><td>${esc(f.p.nombre)}</td><td>${+f.pts.toFixed(2)}</td><td>${f.g}</td><td>${f.t}</td><td>${f.pe}</td><td>${fTiempo(f.tiempo)}</td><td>${f.premio?money(f.premio):''}</td></tr>`).join('')}</tbody></table>`;
@@ -14860,7 +14872,7 @@ function vMiPartido(d, p){
     const yo = mg[ladoDe(prox)==='a'?prox.a:prox.b], rival = mg[ladoDe(prox)==='a'?prox.b:prox.a];
     h += `<div class="card proxima"><div class="medal">${prox.num}</div><div style="min-width:0">
       <div class="eyebrow">Tu próxima pelea</div>
-      <h3 style="margin-bottom:6px">Pelea ${prox.num}${d.modo==='rondas'?` · Ronda ${prox.ronda}`:''} · sales por el lado ${chipLado(ladoDe(prox))}</h3>
+      <h3 style="margin-bottom:6px">Pelea ${prox.num}${d.modo==='rondas'?` · Ronda ${prox.ronda}`:''}${(mapaGallos(d)[prox.a]||{}).ob?' <span class="ob-tag">OBLIGATORIO</span>':''} · sales por el lado ${chipLado(ladoDe(prox))}</h3>
       <div>Tu gallo${yo&&yo.anillo?' anillo <b>'+esc(yo.anillo)+'</b>':''} · <b class="num">${yo?fPeso(yo.peso):''}</b> <span class="muted">contra</span> <b>${rival?esc(rival.pnombre):'—'}</b>${rival&&rival.anillo?' · anillo '+esc(rival.anillo):''} · <b class="num">${rival?fPeso(rival.peso):''}</b></div>
       <div class="small muted" style="margin-top:4px">${antes ? `Faltan ${antes} pelea${antes===1?'':'s'} antes de la tuya${ahora?` · ahora va la pelea ${ahora.num}`:''}.` : '¡Tu pelea es la que sigue!'}</div></div></div>`;
   } else if(mias.length){
@@ -15200,7 +15212,7 @@ function vPantalla(d){
   const conV = PTV.ok && S.ajustes.ptVideo!==false;
   return `<div class="pantalla ${conV?'conv':''}">${top}${conV?`<div class="pt-cv"><div class="pt-izq"><div class="pt-vslot" id="pt-vslot"></div>${ptExtras(true)}</div><div class="pt-der">`:''}
     <div class="pt-ring">${esq(A,'a')}
-      <div class="pt-centro"><div class="pt-lbl">En turno</div><div class="pt-num">Pelea ${turno.num}</div>${d.modo==='rondas'?`<div class="pt-lbl">Ronda ${turno.ronda}</div>`:''}
+      <div class="pt-centro"><div class="pt-lbl">En turno</div><div class="pt-num">Pelea ${turno.num}</div>${d.modo==='rondas'?`<div class="pt-lbl">Ronda ${turno.ronda}</div>`:''}${(mapaGallos(d)[turno.a]||{}).ob?'<div class="pt-lbl" style="color:#e8b954">Obligatorio</div>':''}
         <div class="vsm">VS</div><div class="reloj pt-reloj ${corriendo?'run':''}" id="reloj">${fTiempo(corriendo?(Date.now()-d.reloj.inicio)/1000:0)}</div>
         <div class="pt-lbl num">${hechas} de ${d.peleas.length} jugadas</div></div>
       ${esq(B,'b')}</div>
@@ -16098,7 +16110,7 @@ async function pdfPrograma(d, tipo){
   const res = p => !p.res ? '' : p.res==='x' ? 'No se jugó' : p.res==='t' ? 'TABLA' : (p.res==='a' ? a.ladoA : a.ladoB).toUpperCase();
   for(const rn of rondas){
     const ps = d.peleas.filter(p=>p.ronda===rn).sort((x,y2)=>x.num-y2.num);
-    if(rondas.length>1) y = seccionPDF(doc, y, `Ronda ${rn} · ${ps.length} peleas`, A, B);
+    if(rondas.length>1) y = seccionPDF(doc, y, `Ronda ${rn}${ps.some(x=>(mapaGallos(d)[x.a]||{}).ob)?" · OBLIGATORIA":""} · ${ps.length} peleas`, A, B);
     else y = seccionPDF(doc, y, `Orden de peleas`, A, B);
     if(pub){
       y = tablaPDF(doc, {startY:y,

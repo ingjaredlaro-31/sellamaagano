@@ -374,7 +374,7 @@ async function vivoMarcador(req) {
   if (!d) return J({ ok: true, derby: null });
   const aj = e.docs["ajustes/general"] || {};
   const gallos = {};
-  (d.partidos || []).forEach(p => (p.gallos || []).forEach(g => { gallos[g.id] = { p: p.id, an: g.anillo || "", pe: g.peso, co: g.color || "", f: g.foto || "" }; }));
+  (d.partidos || []).forEach(p => (p.gallos || []).forEach(g => { gallos[g.id] = { p: p.id, an: g.anillo || "", pe: g.peso, co: g.color || "", f: g.foto || "", ob: g.ob ? 1 : 0 }; }));
   return J({ ok: true, unidad: aj.unidad || "g", derby: {
     id: d.id, nombre: d.nombre, fecha: d.fecha, lugar: d.lugar || "", puntos: d.puntos || { g: 1, t: 0.5, p: 0 }, desempate: d.desempate || "tiempo", enTurno: d.enTurno || null,
     partidos: (d.partidos || []).map(p => ({ id: p.id, n: p.nombre || "" })), gallos,
@@ -620,7 +620,19 @@ async function encender(req, c) {
 async function crearServidor(req, c) {
   const region = c.region || "lax";
   let ipFija = c.ipFija, ipId = c.ipId;
-  if (ipId) { try { await vultr("GET", "/reserved-ips/" + ipId); } catch (e) { if (e.codigo === "no-existe") { ipFija = ""; ipId = ""; } else throw e; } }
+  const adoptar = async inst => { const host = hostDe(ipFija || inst.main_ip); await guardarCfg(x => { x.creando = 0; x.servidor = { id: inst.id, ip: ipFija || inst.main_ip, host, creado: Date.now(), listo: false }; }); return true; };
+  // ¿ya hay un servidor nuestro encendido (por ejemplo de un intento anterior)? se reutiliza en lugar de crear otro
+  try { const l = await vultr("GET", "/instances?label=sellamaagano-envivo&per_page=50"); const mio = (l.instances || []).find(i => i.label === "sellamaagano-envivo" && (!ipFija || i.main_ip === ipFija)); if (mio && await adoptar(mio)) return; } catch {}
+  if (ipId) {
+    try {
+      const rip = (await vultr("GET", "/reserved-ips/" + ipId)).reserved_ip || {};
+      if (rip.instance_id) { // la IP fija quedó pegada a otro servidor: se suelta
+        let otro = null; try { otro = (await vultr("GET", "/instances/" + rip.instance_id)).instance; } catch {}
+        if (otro && /sellamaagano/.test(otro.label || "") && await adoptar(otro)) return;
+        try { await vultr("POST", "/reserved-ips/" + ipId + "/detach"); await new Promise(r => setTimeout(r, 2500)); } catch {}
+      }
+    } catch (e) { if (e.codigo === "no-existe") { ipFija = ""; ipId = ""; } else throw e; }
+  }
   if (!ipId) {
     const r = await vultr("POST", "/reserved-ips", { region, ip_type: "v4", label: "sellamaagano-envivo" });
     ipId = r.reserved_ip.id; ipFija = r.reserved_ip.subnet;
@@ -636,7 +648,13 @@ async function crearServidor(req, c) {
     try {
       inst = (await vultr("POST", "/instances", { region, plan, os_id: osId, label: "sellamaagano-envivo", hostname: "envivo", reserved_ipv4: ipId, user_data, backups: "disabled", enable_ipv6: false })).instance;
       break;
-    } catch (e) { ultimoError = e; if (e.codigo === "clave-mala" || e.codigo === "falta-clave") throw e; }
+    } catch (e) {
+      ultimoError = e; if (e.codigo === "clave-mala" || e.codigo === "falta-clave") throw e;
+      if (/already attached/i.test(String(e.detalle || e.mensaje || ""))) { // otro intento sí lo creó: se usa ese
+        try { const l = await vultr("GET", "/instances?label=sellamaagano-envivo&per_page=50"); const mio = (l.instances || [])[0]; if (mio && await adoptar(mio)) return; } catch {}
+        try { await vultr("POST", "/reserved-ips/" + ipId + "/detach"); await new Promise(r => setTimeout(r, 2500)); } catch {}
+      }
+    }
   }
   if (!inst) { await guardarCfg(x => { x.creando = 0; }); throw ultimoError || { codigo: "no-se-pudo" }; }
   await guardarCfg(x => { x.creando = 0; x.servidor = { id: inst.id, ip: ipFija, host, creado: Date.now(), listo: false }; });

@@ -13975,6 +13975,13 @@ const normGrupo = t => String(t||'').trim().toLowerCase().normalize('NFD').repla
 function grupoDe(d, pid){ const p = d.partidos.find(x=>x.id===pid); return p ? normGrupo(p.grupo) : ''; }
 function excluidos(d, a, b){ if(a!==b){ const ga = grupoDe(d,a); if(ga && ga===grupoDe(d,b)) return true; } return d.excepciones.some(([x,y]) => (x===a&&y===b)||(x===b&&y===a)); }
 function gallosEnPelea(d){ const s=new Set(); d.peleas.forEach(p=>{s.add(p.a);s.add(p.b);}); return s; }
+function comodinesPDF(doc, y, d, A, B, marco){
+  const mg = mapaGallos(d), cs = sinPareja(d).map(id=>mg[id]).filter(Boolean).sort((a,b)=>a.peso-b.peso); if(!cs.length) return y;
+  y = seccionPDF(doc, y, `Comodines · ${cs.length} gallo${cs.length===1?'':'s'} sin pelea`, A, B);
+  return tablaPDF(doc, {startY:y, head:[['Comodín','Partido','Anillo','Peso','Color','Obligatorio']],
+    body: cs.map((g,i)=>[`C${i+1}`, L1(g.pnombre||''), L1(g.anillo||''), L1(fPeso(g.peso)), L1(g.color||''), g.ob?'Sí':'']),
+    styles:{fontSize:9.5, cellPadding:2.2}, columnStyles:{0:{halign:'center', fontStyle:'bold', cellWidth:18}, 3:{halign:'right'}, 5:{halign:'center'}}}, A, B, marco) + 8;
+}
 function sinPareja(d){
   const en = gallosEnPelea(d), out=[];
   d.partidos.forEach(p=>p.gallos.forEach(g=>{ if(!en.has(g.id) && g.peso!=='' && g.peso!=null && !isNaN(g.peso)) out.push(g.id); }));
@@ -14082,6 +14089,15 @@ function quitarRepetidos(pares, ok, costo, prev){
   }
   if(prev) pares.forEach(([a,b]) => prev.set(k(a,b), (prev.get(k(a,b))||0)+1));
 }
+// Pesos obligatorios exactos (ej. 2000 y 2100): cada partido mete un gallo de cada peso; pelean al último, uno por ronda
+function marcarPesosOblig(d){
+  const L = (d.pesosOblig||[]).map(Number).filter(x=>x>0); if(!L.length) return;
+  d.partidos.forEach(p=>{
+    p.gallos.forEach(g=>{ g.ob = false; delete g.obR; });
+    L.forEach((w,i)=>{ const g = p.gallos.find(x=>!x.ob && x.peso!=='' && x.peso!=null && Math.abs(x.peso - w) < 0.5); if(g){ g.ob = true; g.obR = i; } });
+  });
+  d.obligatorios = L.length;
+}
 // cuántos gallos obligatorios por partido: lo de Reglas, o si no lo pusieron, lo que marcaron
 function numOblig(d){ const m = Math.max(0, ...d.partidos.map(p=>p.gallos.filter(g=>g.ob).length)); return m ? Math.max(d.obligatorios|0, m) : 0; }
 function asignarRondas(d){
@@ -14097,8 +14113,11 @@ function asignarRondas(d){
     if(usaOb){ // los obligatorios pelean al último: van en las últimas N rondas y los libres antes
       let extra = K + 1;
       const lo = libres.filter(k=>k>K-N), ll = libres.filter(k=>k<=K-N);
-      sueltos.filter(g=>g.ob).forEach((g,i)=>{ r[g.id] = lo[i] ?? (ll.length > sueltos.filter(x=>!x.ob).length ? ll.pop() : extra++); });
-      sueltos.filter(g=>!g.ob).forEach((g,i)=>{ r[g.id] = ll[i] ?? extra++; });
+      const obs = sueltos.filter(g=>g.ob), nos = sueltos.filter(g=>!g.ob);
+      obs.filter(g=>g.obR!=null).forEach(g=>{ const k = K-N+1+g.obR; r[g.id] = k; const j = lo.indexOf(k); if(j>=0) lo.splice(j,1); });
+      obs.filter(g=>g.obR==null).forEach((g,i)=>{ r[g.id] = lo.shift() ?? extra++; });
+      const base = Math.max(1, K-N);
+      nos.forEach((g,i)=>{ r[g.id] = ll[i] ?? (1 + (i - ll.length) % base); });
     } else sueltos.forEach((g,i)=>{ r[g.id] = libres[i] ?? (K + 1 + i); });
   });
   return r;
@@ -14115,6 +14134,7 @@ function ordenarSinRepetir(pares){
   return out;
 }
 function hacerCotejo(d, semilla){
+  marcarPesosOblig(d);
   const rng = rngDe(semilla);
   const mg = mapaGallos(d);
   const todos = Object.values(mg).filter(g=>g.peso!==''&&g.peso!=null&&!isNaN(g.peso));
@@ -14299,6 +14319,7 @@ function vConfigDerby(d){
       <option value="libre" ${d.modo==='libre'?'selected':''}>Libre por peso</option>
       <option value="rondas" ${d.modo==='rondas'?'selected':''}>Por rondas (1 pelea por partido en cada ronda)</option></select></label>
     <label class="f"><span>Tolerancia de peso (${uDif()})</span><input type="number" step="any" min="0" id="d-tol" data-dset="tolerancia" data-type="dif" value="${tolVis(d.tolerancia)}"></label>
+    <label class="f"><span>Pesos obligatorios exactos (${uPeso()})</span><input type="text" id="d-pob" data-dset="pesosOblig" data-type="lista" value="${esc((d.pesosOblig||[]).join(', '))}" placeholder="Ej. 2000, 2100"><small class="muted" style="display:block;margin-top:4px">Al cotejar, a cada partido se le marca como obligatorio su gallo de cada peso. Pelean al último: el primer peso en la penúltima ronda y el segundo en la última (5 gallos: 2000 en ronda 4 y 2100 en ronda 5).</small></label>
     <label class="f"><span>Gallos obligatorios por partido</span><input type="number" min="0" max="10" id="d-obl" data-dset="obligatorios" data-type="num" value="${d.obligatorios||0}"><small class="muted" style="display:block;margin-top:4px">Marca en cada partido sus gallos <b>Oblig.</b>: solo pelean contra otro obligatorio y <b>pelean al último</b> (en modo por rondas, en las últimas rondas; ej. 5 gallos con 2 obligatorios = rondas 4 y 5). 0 = no hay.</small></label>
     <label class="chk" style="grid-column:1/-1;align-items:flex-start"><input type="checkbox" id="d-rep" data-dset="evitarRepetir" ${d.evitarRepetir?'checked':''}> <span><b>Evitar que dos partidos se enfrenten más de una vez</b><br><span class="small muted">Cuando un partido lleva 4 o 5 entradas, el cotejo busca rivales distintos para cada gallo, siempre dentro de la tolerancia.</span></span></label>
     <label class="f"><span>Peso mínimo (${uPeso()})</span><input type="text" inputmode="decimal" id="d-pmin" data-dset="pesoMin" data-type="peso" value="${d.pesoMin!==''?esc(pesoInput(d.pesoMin)):''}" placeholder="opcional"></label>
@@ -14421,7 +14442,7 @@ function vCotejo(d){
   if(d.peleas.length){
     h += `<div class="stats">
       <div class="stat"><b>${d.peleas.length}</b><span>Peleas</span></div>
-      <div class="stat"><b style="color:${libres.length?'var(--warn)':'inherit'}">${libres.length}</b><span>Sin pareja</span></div>
+      <div class="stat"><b style="color:${libres.length?'var(--warn)':'inherit'}">${libres.length}</b><span>Comodines</span></div>
       <div class="stat"><b class="num">${fDif(prom)}</b><span>Diferencia promedio</span></div>
       <div class="stat"><b class="num">${fDif(maxd)}</b><span>Diferencia mayor</span></div>
       <div class="stat"><b style="color:${conProb?'var(--bad)':'inherit'}">${conProb}</b><span>Con aviso</span></div>
@@ -14447,14 +14468,14 @@ function vCotejo(d){
     }
   }
   if(d.peleas.length || libres.length){
-    h += `<div class="card"><div class="row" style="margin-bottom:10px"><span class="sec-ic">${ICON.cotejo}</span><h3 style="margin:0">Gallos sin pareja</h3><span class="sp"></span>
+    h += `<div class="card"><div class="row" style="margin-bottom:10px"><span class="sec-ic">${ICON.cotejo}</span><h3 style="margin:0">Comodines (gallos sin pelea)</h3><span class="sp"></span>
       <button class="btn sm" data-act="manual" ${S.sel.size!==2?'disabled':''}>Hacer pelea con los 2 marcados</button></div>
       ${libres.length ? `<p class="small muted" style="margin:0 0 10px">No hay contrario dentro de la tolerancia. Marca dos para pelearlos de todos modos, o toca uno y luego un gallo del cotejo para intercambiarlos.</p>
       <div class="tw"><table><thead><tr><th></th><th>Partido</th><th>Anillo</th><th class="r">Peso</th><th>Contrario más cercano</th><th></th></tr></thead><tbody>
       ${libres.map(id=>mg[id]).sort((a,b)=>a.peso-b.peso).map(g=>{
         const cerca = Object.values(mg).filter(o=>o.pid!==g.pid && o.id!==g.id && o.peso!==''&&!isNaN(o.peso) && !excluidos(d,g.pid,o.pid)).sort((x,y)=>Math.abs(x.peso-g.peso)-Math.abs(y.peso-g.peso))[0];
         return `<tr class="${S.pick&&S.pick.libre===g.id?'sel':''}"><td><input type="checkbox" class="chk" id="sel-${g.id}" data-act="sel" data-gid="${g.id}" ${S.sel.has(g.id)?'checked':''} aria-label="Marcar"></td>
-          <td><b>${esc(g.pnombre)}</b></td><td>${esc(g.anillo||'—')}</td><td class="r num">${fPeso(g.peso)}</td>
+          <td><b>${esc(g.pnombre)}</b> <span class="chip warn">COMODÍN</span>${g.ob?' <span class="ob-tag">OBLIGATORIO</span>':''}</td><td>${esc(g.anillo||'—')}</td><td class="r num">${fPeso(g.peso)}</td>
           <td class="small muted">${cerca?`${esc(cerca.pnombre)} · ${fPeso(cerca.peso)} (${fDif(Math.abs(cerca.peso-g.peso))})`:'—'}</td>
           <td class="r"><button class="btn sm" data-act="pick-libre" data-gid="${g.id}">${ICON.swap} Intercambiar</button></td></tr>`;}).join('')}
       </tbody></table></div>` : '<p class="small muted" style="margin:0">Todos los gallos pesados tienen pelea.</p>'}</div>`;
@@ -14711,7 +14732,7 @@ header img{width:64px;height:64px;object-fit:cover;border-radius:6px}h1{margin:0
 table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #999;padding:4px 6px;text-align:left}th{background:#eee}footer{margin-top:20px;font-size:11px;color:#555;border-top:1px solid #ccc;padding-top:6px}
 @media print{h2{page-break-after:avoid}table{page-break-inside:auto}tr{page-break-inside:avoid}}</style></head><body>
 <header>${a.logo?`<img src="${a.logo}" alt="">`:''}<div><h1>${esc(a.app||'')}</h1><div><b>${esc(a.palenque||'')}</b></div><div><b>${esc(d.nombre)}</b> · ${esc(fFecha(d.fecha))}${d.lugar?' · '+esc(d.lugar):''}</div><div>${d.partidos.length} partidos · ${d.gallosPorPartido} gallos por partido · tolerancia ${fDif(d.tolerancia)}</div></div></header>
-<h2>Cotejo y orden de peleas</h2>${pel||'<p>Sin cotejo.</p>'}<h2>Tabla general</h2>${tab}<h2>Partidos registrados</h2>${part}
+<h2>Cotejo y orden de peleas</h2>${pel||'<p>Sin cotejo.</p>'}${(()=>{ const mgC = mapaGallos(d), cs = d.peleas.length ? sinPareja(d).map(id=>mgC[id]).filter(Boolean).sort((x,y)=>x.peso-y.peso) : []; return cs.length ? `<h2>Comodines</h2><table><thead><tr><th>Comodín</th><th>Partido</th><th>Anillo</th><th>Peso</th><th>Color</th></tr></thead><tbody>${cs.map((g,i)=>`<tr><td>C${i+1}</td><td>${esc(g.pnombre)}</td><td>${esc(g.anillo||'')}</td><td>${fPeso(g.peso)}</td><td>${esc(g.color||'')}</td></tr>`).join('')}</tbody></table>` : ''; })()}<h2>Tabla general</h2>${tab}<h2>Partidos registrados</h2>${part}
 <footer><b>Propiedad de ${esc(a.propNombre||'')}${a.propTel?' · Tel. '+esc(a.propTel):''}</b><br>${esc(a.pie||'')}${a.organizador?' · '+esc(a.organizador):''} · Impreso el ${new Date().toLocaleString('es-MX')}</footer></body></html>`;
 }
 
@@ -14894,7 +14915,7 @@ function vMiPartido(d, p){
   h += `<div class="grid g2">
     <div><div class="sec-h"><span class="sec-ic">${ICON.gallo}</span><h3>Tus gallos</h3></div>
     <div class="tw"><table><thead><tr><th>#</th><th>Anillo</th><th class="r">Peso</th><th>Color</th><th class="c">Pelea</th></tr></thead><tbody>
-    ${p.gallos.map((g,i)=>`<tr><td class="muted"><div class="row" style="gap:6px;flex-wrap:nowrap">${i+1}${g.foto?`<button class="foto-btn con" data-act="ver-foto" data-u="${esc(fotoURL(g))}" aria-label="Ver foto">${miniFoto(g)}</button>`:''}</div></td><td>${esc(g.anillo||'—')}</td><td class="r num">${fPeso(g.peso)}</td><td>${esc(g.color||'')}</td><td class="c">${en[g.id]?'#'+en[g.id]:'<span class="muted">—</span>'}</td></tr>`).join('')}
+    ${p.gallos.map((g,i)=>`<tr><td class="muted"><div class="row" style="gap:6px;flex-wrap:nowrap">${i+1}${g.foto?`<button class="foto-btn con" data-act="ver-foto" data-u="${esc(fotoURL(g))}" aria-label="Ver foto">${miniFoto(g)}</button>`:''}</div></td><td>${esc(g.anillo||'—')}</td><td class="r num">${fPeso(g.peso)}</td><td>${esc(g.color||'')}</td><td class="c">${en[g.id]?'#'+en[g.id]:(d.peleas.length && g.peso!=='' && g.peso!=null ? '<span class="chip warn">Comodín</span>' : '<span class="muted">—</span>')}</td></tr>`).join('')}
     </tbody></table></div></div>
     <div><div class="sec-h" id="mi-tabla"><span class="sec-ic">${ICON.tabla}</span><h3>Tabla general</h3></div>
     <div class="tw"><table><thead><tr><th class="c">Lugar</th><th>Partido</th><th class="r">Puntos</th><th class="c">G</th><th class="c">T</th><th class="c">P</th></tr></thead><tbody>
@@ -15023,6 +15044,7 @@ async function pdfDerby(d){
           if(c.column.index===8+off){ c.cell.styles.textColor = p.res==='a'?A : p.res==='b'?B : [90,96,106]; c.cell.styles.fontStyle = p.res?'bold':'normal'; } }
       }}, A, B, marco) + 8;
   } else { doc.setFontSize(10); doc.text('Sin cotejo todavía.', 10, y+4); y += 12; }
+  if(d.peleas.length) y = comodinesPDF(doc, y, d, A, B, marco);
   y = seccionPDF(doc, y, 'Tabla general', A, B);
   y = tablaPDF(doc, {startY:y,
     head:[['Lugar','Partido','Puntos','G','T','P','Pend.','Tiempo ganadas', ...(bol.neta?['Premio']:[])]],
@@ -16132,6 +16154,7 @@ async function pdfPrograma(d, tipo){
       }, A, B, marco) + 6;
     }
   }
+  y = comodinesPDF(doc, y, d, A, B, marco);
   if(!pub){
     y = seccionPDF(doc, y, 'Dónde pelea cada partido', A, B);
     tablaPDF(doc, {startY:y, head:[['#','Partido','Representante','Peleas (número · lado · anillo)']],
@@ -16326,7 +16349,7 @@ function verificarSorteo(d){
   if(P && P.snap){ // con los pesos y reglas del momento de publicar
     const O = P.orig ? P.orig.pesos : P.snap.pesos;
     c.partidos.forEach(p=>{ p.gallos = p.gallos.filter(g=>!P.orig || O[g.id]); p.gallos.forEach(g=>{ if(O[g.id]){ g.peso = O[g.id][0]; if(O[g.id].length>3) g.ob = !!O[g.id][3]; } }); });
-    if(P.orig){ c.tolerancia = P.orig.tol; c.gallosPorPartido = P.orig.gpp; c.modo = P.orig.modo; if(P.orig.exc) c.excepciones = P.orig.exc; if('rep' in P.orig) c.evitarRepetir = P.orig.rep; if(P.orig.grupos) c.partidos.forEach(p=>{ p.grupo = P.orig.grupos[p.id] || ''; }); }
+    if(P.orig){ c.tolerancia = P.orig.tol; c.gallosPorPartido = P.orig.gpp; c.modo = P.orig.modo; if(P.orig.exc) c.excepciones = P.orig.exc; if('rep' in P.orig) c.evitarRepetir = P.orig.rep; if(P.orig.pob) c.pesosOblig = P.orig.pob; if(P.orig.grupos) c.partidos.forEach(p=>{ p.grupo = P.orig.grupos[p.id] || ''; }); }
   }
   hacerCotejo(c, P && P.semilla ? P.semilla : d.semilla);
   const ref = P && P.orig ? P.orig.peleas : d.peleas;
@@ -16340,7 +16363,7 @@ async function publicarCotejo(d){
   const f = new Date();
   const snap = snapCotejo(d);
   const todos = {}; d.partidos.forEach(p=>p.gallos.forEach(g=>{ todos[g.id] = [g.peso, g.anillo||'', p.id, g.ob?1:0]; }));
-  const orig = {peleas: snap.peleas, pesos: todos, tol: d.tolerancia, gpp: d.gallosPorPartido, modo: d.modo, rep: !!d.evitarRepetir, exc: JSON.parse(JSON.stringify(d.excepciones||[])), grupos: Object.fromEntries(d.partidos.map(p=>[p.id, p.grupo||'']))};
+  const orig = {peleas: snap.peleas, pesos: todos, tol: d.tolerancia, gpp: d.gallosPorPartido, modo: d.modo, rep: !!d.evitarRepetir, pob: (d.pesosOblig||[]).slice(), exc: JSON.parse(JSON.stringify(d.excepciones||[])), grupos: Object.fromEntries(d.partidos.map(p=>[p.id, p.grupo||'']))};
   d.cotejoPub = {en: f.getTime(), folio: 'SLG-' + f.toISOString().slice(0,10).replace(/-/g,'') + '-' + huella.slice(0,5).toUpperCase(), semilla: d.semilla, semillaActual: d.semilla, huella, coincide: ver.ok, snap, orig};
   d.bitacora = d.bitacora || []; d.bitacora.push({f: f.getTime(), tipo:'publicado', motivo:'Cotejo publicado', cambios:[`Folio ${d.cotejoPub.folio} · sorteo No. ${d.semilla} · ${d.peleas.length} peleas · huella ${huella.slice(0,16)}`]});
   guardarDerby(d);
@@ -17020,7 +17043,7 @@ document.addEventListener('click', async e=>{
       cerrarModal(); guardarDerby(d); toast(`${n} partido${n===1?'':'s'} agregado${n===1?'':'s'}${malos?` · ${malos} peso(s) no se entendieron`:''}`); break; }
     case 'cotejar': {
       if(cotejoBloqueado(d)){ toast('🔒 El cotejo está publicado. Primero "Corregir con motivo".'); break; }
-      const hacer = ()=>{ toast('Cotejando…'); setTimeout(()=>{ const semilla = Math.random().toString(36).slice(2,8).toUpperCase(); const r = hacerCotejo(d, semilla); S.pick=null; S.sel.clear(); S.peleaSel=null; guardarDerby(d); toast(`${r.peleas} peleas cotejadas${r.sueltos?` · ${r.sueltos} sin pareja`:''}`); }, 40); };
+      const hacer = ()=>{ toast('Cotejando…'); setTimeout(()=>{ const semilla = Math.random().toString(36).slice(2,8).toUpperCase(); const r = hacerCotejo(d, semilla); S.pick=null; S.sel.clear(); S.peleaSel=null; guardarDerby(d); toast(`${r.peleas} peleas cotejadas${r.sueltos?` · ${r.sueltos} comodín${r.sueltos===1?'':'es'}`:''}`); }, 40); };
       const conRes = d.peleas.filter(p=>p.res).length;
       if(d.peleas.length) confirmar('Volver a cotejar', conRes ? `Ya hay <b>${conRes} resultado${conRes>1?'s':''}</b> registrados. Si vuelves a cotejar se borran todas las peleas y resultados.` : 'Se reemplaza el cotejo actual por uno nuevo.', conRes?'Borrar y cotejar':'Cotejar de nuevo', hacer, !!conRes);
       else hacer();

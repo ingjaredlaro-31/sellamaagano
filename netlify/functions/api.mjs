@@ -531,7 +531,7 @@ async function vultr(metodo, ruta, cuerpo) {
 
 const MTX = "v1.12.3";
 const CADDY = "2.8.4";
-function guion({ host, jwks, origen }) {
+function guion({ host, jwks, origen, jwksJson }) {
   return `#!/bin/bash
 # SE LLAMA A GANO · servidor de transmisión (se borra al apagar)
 exec > /var/log/sellamaagano.log 2>&1
@@ -543,14 +543,14 @@ for i in 1 2 3 4 5; do curl -fsSL -o mtx.tgz https://github.com/bluenviron/media
 for i in 1 2 3 4 5; do curl -fsSL -o caddy.tgz https://github.com/caddyserver/caddy/releases/download/v${CADDY}/caddy_${CADDY}_linux_amd64.tar.gz && break; sleep 5; done
 tar xzf mtx.tgz && tar xzf caddy.tgz caddy
 sed -i -E 's/^authMethod:.*/authMethod: jwt/' mediamtx.yml
-sed -i -E 's|^authJWTJWKS:.*|authJWTJWKS: ${jwks}|' mediamtx.yml
+sed -i -E 's|^authJWTJWKS:.*|authJWTJWKS: ${jwksJson ? "http://127.0.0.1:7071/jwks" : jwks}|' mediamtx.yml
 sed -i -E 's/^(rtsp|webrtc|srt):.*/\\1: no/' mediamtx.yml
 sed -i -E 's/^hlsAddress:.*/hlsAddress: 127.0.0.1:8888/' mediamtx.yml
 sed -i -E 's/^apiAddress:.*/apiAddress: 127.0.0.1:9997/' mediamtx.yml
 cat > Caddyfile <<'EOF'
-${host} {
+${jwksJson ? "http://127.0.0.1:7071 {\n\tbind 127.0.0.1\n\theader Content-Type application/json\n\trespond `" + jwksJson + "` 200\n}\n" : ""}${host} {
 	@pre method OPTIONS
-	header Access-Control-Allow-Origin "${origen}"
+	header Access-Control-Allow-Origin "*"
 	header Access-Control-Allow-Headers "Authorization, Range, Content-Type"
 	header Access-Control-Allow-Methods "GET, OPTIONS"
 	header Access-Control-Max-Age "600"
@@ -642,7 +642,7 @@ async function crearServidor(req, c) {
   try { const os = await vultr("GET", "/os?per_page=500"); const u = (os.os || []).find(o => /ubuntu 24\.04/i.test(o.name) && /x64/i.test(o.name)); if (u) osId = u.id; } catch {}
   const origen = new URL(req.url).origin;
   const host = hostDe(ipFija);
-  const user_data = Buffer.from(guion({ host, jwks: origen + "/api/vivo/jwks", origen })).toString("base64");
+  const user_data = Buffer.from(guion({ host, jwks: origen + "/api/vivo/jwks", origen, jwksJson: JSON.stringify({ keys: [{ kty: c.jwkPub.kty, n: c.jwkPub.n, e: c.jwkPub.e, alg: "RS256", use: "sig", kid: c.kid }] }) })).toString("base64");
   let inst, ultimoError;
   for (const plan of ["vc2-1c-1gb", "vc2-1c-2gb", "vc2-2c-4gb"]) {
     try {

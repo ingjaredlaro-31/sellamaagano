@@ -14435,7 +14435,7 @@ function vCotejo(d){
   let h = `<div class="head"><div><div class="eyebrow">${esc(d.nombre)}</div><h2>Cotejo</h2>
     <p>${d.modo==='rondas' ? `Por rondas: cada partido pelea una vez por ronda, gallos del más ligero al más pesado salvo que fijes la ronda.` : 'Libre por peso: se buscan las parejas más parejas de todo el derby.'} Tolerancia ${fDif(d.tolerancia)}. Nunca se enfrentan gallos del mismo partido ni partidos con excepción.</p></div>
     <div class="row">${d.peleas.length?`<button class="btn" data-act="pdf-programa" data-t="partidos">${ICON.dl} Programa partidos</button><button class="btn" data-act="pdf-programa" data-t="publico">${ICON.dl} Programa público</button><button class="btn" data-act="pdf-derby">${ICON.dl} PDF</button><button class="btn" data-act="exp-csv-peleas">${ICON.dl} CSV</button>`:''}
-    <button class="btn pri lg" data-act="cotejar" ${totalPesados<2?'disabled':''}>${ICON.shuffle} ${d.peleas.length?'Volver a cotejar':'Hacer cotejo'}</button></div></div>`;
+    ${d.peleas.length?`<button class="btn danger" data-act="descotejar" title="Borra el cotejo para volver a sortear">${ICON.trash} Descotejar</button>`:''}<button class="btn pri lg" data-act="cotejar" ${totalPesados<2?'disabled':''}>${ICON.shuffle} ${d.peleas.length?'Volver a cotejar':'Hacer cotejo'}</button></div></div>`;
   if(!d.peleas.length){
     h += `<div class="card empty">${emblema()}<h2>${totalPesados<2 ? 'Faltan gallos pesados' : 'Listo para cotejar'}</h2><p>${totalPesados<2 ? 'Registra partidos y el peso de sus gallos en la sección Partidos. Con al menos dos gallos pesados ya puedes cotejar.' : `Hay ${totalPesados} gallos pesados de ${d.partidos.length} partidos. El cotejo es automático, al azar entre gallos de peso parejo, y lo puedes ajustar a mano después.`}</p>
       ${totalPesados<2?'<button class="btn pri" data-act="vista" data-v="partidos">Ir a Partidos</button>':`<button class="btn pri lg" data-act="cotejar">${ICON.shuffle} Hacer cotejo</button>`}</div>`;
@@ -17042,6 +17042,16 @@ document.addEventListener('click', async e=>{
         d.partidos.push({id:uid(), codigo:nuevoCodigo(d), nombre, representante:'', ciudad:'', telefono:'', pagado:false, gallos}); n++;
       });
       cerrarModal(); guardarDerby(d); toast(`${n} partido${n===1?'':'s'} agregado${n===1?'':'s'}${malos?` · ${malos} peso(s) no se entendieron`:''}`); break; }
+    case 'descotejar': { const conRes = d.peleas.filter(p=>p.res).length;
+      modal(`<h3>Descotejar</h3><p class="muted" style="margin:0 0 10px">Se borran las <b>${d.peleas.length} peleas</b>${conRes?` y <b>${conRes} resultado${conRes>1?'s':''}</b>`:''} de este derby. Los partidos, gallos, pesos y fotos <b>no se tocan</b>. Después toca <b>Hacer cotejo</b> para sortear otra vez${(d.obAparte||(d.pesosOblig||[]).length)?' (los obligatorios quedan según las Reglas)':''}.</p>
+        ${d.cotejoPub?`<div class="chip warn" style="white-space:normal;display:block;padding:8px 12px;border-radius:10px;margin:0 0 10px">🔒 Este cotejo estaba publicado (folio ${esc(d.cotejoPub.folio||'')}). Queda anotado en la bitácora.</div>`:''}
+        <label class="f"><span>Motivo</span><input type="text" id="dc-mot" placeholder="Ej. Se sortean solo los que no son obligatorios"></label>
+        <div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn danger" data-act="descotejar-ok">Descotejar</button></div>`); break; }
+    case 'descotejar-ok': { const mot = (($('#dc-mot')||{}).value||'').trim() || 'Sin motivo'; cerrarModal();
+      d.bitacora = d.bitacora || []; d.bitacora.push({f:Date.now(), tipo:'descotejo', motivo:mot, cambios:[`Se borraron ${d.peleas.length} peleas${d.cotejoPub?' del cotejo publicado '+(d.cotejoPub.folio||''):''}`]});
+      if(d.cotejoPub){ d.cotejosAnteriores = (d.cotejosAnteriores||[]).concat([{folio:d.cotejoPub.folio, semilla:d.cotejoPub.semilla, fin:Date.now(), motivo:mot}]); d.cotejoPub = null; }
+      d.peleas = []; d.semilla = ''; d.cotejadoEn = null; d.enTurno = null; S.pick=null; S.sel.clear(); S.peleaSel=null; S.desb = null;
+      guardarDerby(d); toast('Listo: derby descotejado. Toca "Hacer cotejo" para sortear.'); break; }
     case 'cotejar': {
       if(cotejoBloqueado(d)){ toast('🔒 El cotejo está publicado. Primero "Corregir con motivo".'); break; }
       const hacer = ()=>{ toast('Cotejando…'); setTimeout(()=>{ const semilla = Math.random().toString(36).slice(2,8).toUpperCase(); const r = hacerCotejo(d, semilla); S.pick=null; S.sel.clear(); S.peleaSel=null; guardarDerby(d); toast(`${r.peleas} peleas cotejadas${r.sueltos?` · ${r.sueltos} comodín${r.sueltos===1?'':'es'}`:''}`); }, 40); };

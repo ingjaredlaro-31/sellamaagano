@@ -262,6 +262,36 @@ footer{text-align:center;color:var(--tenue);font-size:.8rem;padding:18px 16px ca
 .tv-info h3{font-size:1.35rem;text-transform:uppercase}
 .tv-info p{margin:2px 0 0;color:var(--muted);font-size:.92rem}
 
+
+/* ---------- marcador del derby ---------- */
+.mc{background:var(--tierra-2);border:1px solid var(--linea);border-radius:var(--r-l);padding:16px;margin:0 0 18px}
+.mc-cab{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.mc-cab h2{font-size:1.45rem;text-transform:uppercase}
+.mc-cab small{color:var(--muted)}
+.mc .tabs{grid-template-columns:repeat(3,1fr);margin-bottom:14px}
+.ruedo-ahora{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:stretch}
+.lado{border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:4px;min-width:0;border:1px solid}
+.lado.r{background:rgba(208,52,44,.12);border-color:rgba(208,52,44,.5)}
+.lado.v{background:rgba(34,135,90,.12);border-color:rgba(34,135,90,.5);text-align:right;align-items:flex-end}
+.lado b{font-family:var(--f-d);font-weight:800;font-size:1.25rem;line-height:1.05;text-transform:uppercase;overflow-wrap:anywhere}
+.lado small{color:var(--muted);font-size:.85rem}
+.lado .peso{font-family:var(--f-d);font-weight:700;font-size:1.15rem;color:var(--txt)}
+.lado img{width:64px;height:64px;border-radius:10px;object-fit:cover;border:1px solid var(--linea-2)}
+.vs{align-self:center;font-family:var(--f-d);font-weight:800;font-style:italic;color:var(--oro);font-size:1.3rem}
+.mc-num{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px;font-weight:700}
+.mc-lista{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
+.mc-lista li{display:grid;grid-template-columns:44px 1fr auto;gap:8px;align-items:center;background:#100c0a;border:1px solid var(--linea);border-radius:10px;padding:8px 10px;font-size:.93rem}
+.mc-lista .n{font-family:var(--f-d);font-weight:800;color:var(--oro);font-size:1.1rem}
+.mc-lista .gan{font-weight:800;color:var(--txt)}
+.mc-lista .per{color:var(--tenue)}
+.tabla-p{width:100%;border-collapse:collapse;font-size:.93rem}
+.tabla-p th{font-size:.78rem;color:var(--muted);font-weight:700;text-align:right;padding:6px 6px;border-bottom:1px solid var(--linea)}
+.tabla-p th:nth-child(2),.tabla-p td:nth-child(2){text-align:left}
+.tabla-p td{padding:9px 6px;border-bottom:1px solid var(--linea);text-align:right;font-variant-numeric:tabular-nums}
+.tabla-p td:first-child{font-family:var(--f-d);font-weight:800;color:var(--oro);text-align:center;width:30px}
+.tabla-p td.pts{font-family:var(--f-d);font-weight:800;font-size:1.15rem}
+.tabla-p tr.podio td{background:rgba(232,185,84,.07)}
+
 /* ---------- tablet y compu ---------- */
 @media (min-width:700px){
   .hero{grid-template-columns:1fr auto;align-items:center;gap:28px;padding:36px 40px}
@@ -285,7 +315,7 @@ footer{text-align:center;color:var(--tenue);font-size:.8rem;padding:18px 16px ca
   .hero .ruedo{width:320px}
   .perfil-grid{display:grid;grid-template-columns:340px 1fr;gap:24px;align-items:start}
   .perfil-grid .bloque:first-child{margin-top:0}
-  .player-grid{display:grid;grid-template-columns:1fr 300px;gap:22px;align-items:start}
+  .player-grid{display:grid;grid-template-columns:1fr 380px;gap:22px;align-items:start}
 }
 @media (max-width:420px){
   .marca-h b{font-size:1.1rem}.marca-h small{display:none}
@@ -406,7 +436,8 @@ footer{text-align:center;color:var(--tenue);font-size:.8rem;padding:18px 16px ca
         </div>
       </div>
       <aside>
-        <div class="panel" style="margin-top:14px">
+        <div data-marcador style="margin-top:14px"></div>
+        <div class="panel">
           <div id="quien" hidden><p class="muted small" style="margin:0 0 4px">Estás viendo con el boleto</p><p style="margin:0 0 12px"><b class="tag" id="q-u"></b></p><button class="btn sm full" id="salir">Salir de la transmisión</button></div>
           <p class="reglas" style="margin-top:14px"><span>Prohibido grabar o retransmitir. Cada boleto se puede ver en <b>un solo dispositivo</b>.</span></p>
         </div>
@@ -537,7 +568,7 @@ $('#salir').addEventListener('click', function(){
   if(S.token) api('salir', { token:S.token }).catch(function(){});
   S.token = null; LS.del('sla-envivo-token'); verLogin('');
 });
-function iniciar(){ S.activo = true; verPlayer(); capa('Conectando…', '', true); latido(); }
+function iniciar(){ S.activo = true; verPlayer(); capa('Conectando…', '', true); latido(); pintarMarcadores(); cargarMarcador(true); }
 async function latido(){
   clearTimeout(S.latT);
   if(!S.activo) return;
@@ -816,7 +847,7 @@ function pintarAccesos(){
   if(!MIS){ el.innerHTML = '<div class="cargando"><div class="giro"></div><span>Cargando tus accesos…</span></div>'; return; }
   var cs = MIS.compras || [];
   if(!cs.length){ el.innerHTML = '<div class="panel vacio"><h2>Aún no tienes accesos</h2><p>Cuando compres la entrada a un evento, aquí ves su estado, tu usuario y tu contraseña.</p><a class="btn go" href="#eventos">Ver eventos</a></div>'; return; }
-  el.innerHTML = '<div data-tv>'+tarjetaTransmision()+'</div><ul class="lista">' + cs.map(function(c){
+  el.innerHTML = '<div data-tv>'+tarjetaTransmision()+'</div><div data-marcador>'+marcadorHTML()+'</div><ul class="lista">' + cs.map(function(c){
     var e = evDe(c.evento) || {}, a = MIS.accesos[c.evento] || {};
     var cuerpo = '';
     if(c.estado === 'acceso' && !c.terminado && !a.clave){
@@ -835,6 +866,7 @@ function pintarAccesos(){
     return '<li class="boleto'+(talon?' con-talon':'')+(c.terminado?' viejo':'')+'"><div class="bc"><div class="bt">'+chipEstado(c)+(c.terminado?'<span class="tag">Evento terminado</span>':'')+(e.enLinea && c.estado==='acceso'?'<span class="tag vivo"><span class="latido"></span>En vivo</span>':'')+'</div><h3>'+esc(c.nombre)+'</h3><p class="muted" style="margin:0">'+esc([c.cuando, c.lugar].filter(Boolean).join(', '))+'</p>'+cuerpo+'</div>'+talon+'</li>';
   }).join('') + '</ul>';
   el.querySelectorAll('input[data-sol]').forEach(function(f){ f.onchange = async function(){ var x = this.files[0]; if(!x) return; toast('Subiendo comprobante…'); try{ var img = await achicar(x, 1200); var j = await post('/api/vivo/solicitud', {id:this.getAttribute('data-sol'), cta:CTA.token, img:img}); toast(j.ok === false ? (j.mensaje || 'No se pudo subir') : 'Comprobante enviado'); cargarMis(); }catch(e){ toast('No se pudo leer la foto'); } }; });
+  if(!MC.t) cargarMarcador(true);
   $$('.boleto.con-talon').forEach(function(b){ var t = b.querySelector('.talon'); if(t){ b.style.setProperty('--talon-y', (t.offsetHeight - 10) + 'px'); b.style.setProperty('--talon-w', t.offsetWidth + 'px'); } });
 }
 
@@ -859,16 +891,79 @@ function tarjetaTransmision(){
       + (vivo && clave ? '<button class="btn live" data-ver="'+c.evento+'">▶ Ver ahora</button>' : clave ? '<span class="tag ok">Acceso listo</span>' : '<span class="tag pen">Contraseña el día del evento</span>') + '</div></section>';
   }).join('');
 }
-function refrescarTV(){ $$('[data-tv]').forEach(function(el){ el.innerHTML = tarjetaTransmision(); }); }
+function refrescarTV(){ $$('[data-tv]').forEach(function(el){ el.innerHTML = tarjetaTransmision(); }); if(!MC.t) cargarMarcador(true); }
+
+/* ================= marcador del derby (tabla, peleas, resultados) ================= */
+var MC = { d:null, u:'g', t:0, tab:'ahora', cargando:false, err:'' };
+var OZ = 28.349523125;
+function fPesoV(g){ if(g===''||g==null||isNaN(g)) return '—'; if(MC.u==='lboz'){ var toz = g/OZ, lb = Math.floor(toz/16), oz = Math.round(toz - lb*16); if(oz>=16){ lb++; oz-=16; } return lb+'.'+(oz<10?'0':'')+oz; } return Math.round(g).toLocaleString('es-MX') + ' g'; }
+function fTiempoV(x){ if(x==null||x==='') return ''; x = Math.round(x); return Math.floor(x/60)+':'+String(x%60).padStart(2,'0'); }
+function tieneMarcador(){ return !!(S.token || (CTA && misTransmisiones().length)); }
+async function cargarMarcador(forzar){
+  if(MC.cargando || !tieneMarcador()) return; if(!forzar && Date.now() - MC.t < 12000) return;
+  MC.cargando = true;
+  try{ var j = await post('/api/vivo/marcador', { token: S.token || '', cta: CTA ? CTA.token : '' }); if(j.ok){ MC.d = j.derby; MC.u = j.unidad || 'g'; MC.err = ''; } else MC.err = j._s === 403 ? '' : 'No se pudo cargar.'; }
+  catch(e){ MC.err = 'Sin conexión.'; }
+  MC.cargando = false; MC.t = Date.now(); pintarMarcadores();
+}
+function tablaDe(d){
+  var pts = d.puntos || {g:1,t:.5,p:0}, f = {};
+  d.partidos.forEach(function(p,i){ f[p.id] = {n:p.n, i:i, pts:0, g:0, t:0, p:0, tiempo:0, pend:0}; });
+  d.peleas.forEach(function(x){ var A = d.gallos[x.a], B = d.gallos[x.b]; if(!A||!B) return; var a = f[A.p], b = f[B.p]; if(!a||!b) return;
+    if(!x.res){ a.pend++; b.pend++; return; } if(x.res==='x') return;
+    if(x.res==='t'){ a.t++; b.t++; a.pts+=pts.t; b.pts+=pts.t; return; }
+    var w = x.res==='a' ? a : b, l = x.res==='a' ? b : a; w.g++; l.p++; w.pts+=pts.g; l.pts+=pts.p; if(x.t!=null) w.tiempo += x.t; });
+  var L = Object.keys(f).map(function(k){ return f[k]; });
+  var cmp = function(a,b){ return (b.pts-a.pts) || (d.desempate==='tiempo' ? a.tiempo-b.tiempo : 0); };
+  L.sort(function(a,b){ return cmp(a,b) || a.i-b.i; }); L.forEach(function(x,i){ x.lugar = i>0 && cmp(L[i-1],x)===0 ? L[i-1].lugar : i+1; });
+  return L;
+}
+function nomP(d, gid){ var g = d.gallos[gid]; if(!g) return '—'; var p = d.partidos.find(function(x){ return x.id===g.p; }); return p ? p.n : '—'; }
+function ladoHTML(d, gid, cls){ var g = d.gallos[gid] || {}; return '<div class="lado '+cls+'">'+(g.f ? '<img src="/api/foto/'+encodeURIComponent(gid)+'?v='+encodeURIComponent(g.f)+'" alt="Gallo" loading="lazy">' : '')+'<b>'+esc(nomP(d,gid))+'</b><span class="peso">'+esc(fPesoV(g.pe))+'</span><small>'+(g.an ? 'Anillo '+esc(g.an) : '')+(g.co ? (g.an?', ':'')+esc(g.co) : '')+'</small></div>'; }
+function marcadorHTML(){
+  if(!tieneMarcador()) return '';
+  var d = MC.d;
+  if(!d) return '<section class="mc"><div class="mc-cab"><h2>Marcador del derby</h2></div><p class="muted small" style="margin:0">'+(MC.t ? (MC.err || 'El administrador todavía no publica el cotejo de este evento. Aquí verás las peleas, la tabla y los resultados.') : 'Cargando…')+'</p></section>';
+  var pend = d.peleas.filter(function(x){ return !x.res; }), ordenP = pend.filter(function(x){ return !x.s; }).concat(pend.filter(function(x){ return x.s; }).sort(function(a,b){ return a.s-b.s; }));
+  var turno = (d.enTurno && ordenP.find(function(x){ return x.id===d.enTurno; })) || ordenP[0] || null;
+  var hechas = d.peleas.filter(function(x){ return x.res; });
+  var tab = MC.tab, cuerpo = '';
+  if(tab === 'ahora'){
+    if(turno){
+      var sig = ordenP.filter(function(x){ return x !== turno; }).slice(0,5);
+      cuerpo = '<div class="mc-num"><span>En el ruedo</span><span class="tag pen">Pelea '+turno.n+(turno.r>1?' · ronda '+turno.r:'')+'</span></div>'
+        + '<div class="ruedo-ahora">'+ladoHTML(d, turno.a, 'r')+'<span class="vs">VS</span>'+ladoHTML(d, turno.b, 'v')+'</div>'
+        + (sig.length ? '<p class="muted small" style="margin:14px 0 0;font-weight:700">Siguen</p><ul class="mc-lista">'+sig.map(function(x){ return '<li><span class="n">'+x.n+'</span><span>'+esc(nomP(d,x.a))+' <span class="muted">vs</span> '+esc(nomP(d,x.b))+'</span><span class="muted small">'+esc(fPesoV((d.gallos[x.a]||{}).pe))+'</span></li>'; }).join('')+'</ul>' : '');
+    } else cuerpo = d.peleas.length ? '<p class="muted" style="margin:0">Ya terminaron todas las peleas. Mira la tabla final.</p>' : '<p class="muted" style="margin:0">Todavía no hay cotejo publicado.</p>';
+  } else if(tab === 'tabla'){
+    var T = tablaDe(d), conT = d.desempate === 'tiempo';
+    cuerpo = '<div style="overflow-x:auto"><table class="tabla-p"><thead><tr><th>#</th><th>Partido</th><th>Pts</th><th>G</th><th>T</th><th>P</th>'+(conT?'<th>Tiempo</th>':'')+'</tr></thead><tbody>'
+      + T.map(function(x){ return '<tr class="'+(x.lugar<=3 && x.pts>0 ? 'podio':'')+'"><td>'+x.lugar+'</td><td>'+esc(x.n)+'</td><td class="pts">'+(Math.round(x.pts*10)/10)+'</td><td>'+x.g+'</td><td>'+x.t+'</td><td>'+x.p+'</td>'+(conT?'<td>'+(x.g ? fTiempoV(x.tiempo) : '—')+'</td>':'')+'</tr>'; }).join('')
+      + '</tbody></table></div><p class="muted small" style="margin:10px 0 0">G ganadas, T tablas, P perdidas.'+(conT?' Empate en puntos: gana el menor tiempo en peleas ganadas.':'')+'</p>';
+  } else {
+    var ult = hechas.slice().sort(function(a,b){ return b.n-a.n; }).slice(0,15);
+    cuerpo = ult.length ? '<ul class="mc-lista" style="margin:0">'+ult.map(function(x){
+      var A = nomP(d,x.a), Bn = nomP(d,x.b), r = x.res;
+      var txt = r==='a' ? '<span class="gan">'+esc(A)+'</span> <span class="per">vs '+esc(Bn)+'</span>' : r==='b' ? '<span class="gan">'+esc(Bn)+'</span> <span class="per">vs '+esc(A)+'</span>' : esc(A)+' <span class="muted">vs</span> '+esc(Bn);
+      var et = r==='t' ? '<span class="tag">Tabla</span>' : r==='x' ? '<span class="tag mal">Cancelada</span>' : '<span class="tag ok">Ganó'+(x.t!=null?' '+fTiempoV(x.t):'')+'</span>';
+      return '<li><span class="n">'+x.n+'</span><span>'+txt+'</span>'+et+'</li>'; }).join('')+'</ul>' : '<p class="muted" style="margin:0">Todavía no hay resultados.</p>';
+  }
+  return '<section class="mc"><div class="mc-cab"><h2>'+esc(d.nombre)+'</h2><small>'+hechas.length+' de '+d.peleas.length+' peleas · se actualiza solo</small></div>'
+    + '<div class="tabs" role="tablist"><button type="button" data-mc="ahora" class="'+(tab==='ahora'?'on':'')+'">Peleas</button><button type="button" data-mc="tabla" class="'+(tab==='tabla'?'on':'')+'">Tabla</button><button type="button" data-mc="res" class="'+(tab==='res'?'on':'')+'">Resultados</button></div>'
+    + cuerpo + '</section>';
+}
+function pintarMarcadores(){ $$('[data-marcador]').forEach(function(el){ el.innerHTML = marcadorHTML(); }); }
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-mc]'); if(!b) return; MC.tab = b.getAttribute('data-mc'); pintarMarcadores(); });
+setInterval(function(){ if(!document.hidden && document.querySelector('[data-marcador]') && ['player','perfil','accesos'].indexOf(S.vista) >= 0) cargarMarcador(); }, 4000);
 /* ================= perfil ================= */
 function pintarPerfil(){
-  var el = $('#perfil-in'); if(!CTA){ return; }
+  var el = $('#perfil-in'); if(!CTA){ return; } if(!MC.t) setTimeout(function(){ cargarMarcador(true); }, 50);
   var p = CTA.perfil || {}, cs = (MIS && MIS.compras) || [];
   var activos = cs.filter(function(c){ return c.estado === 'acceso' && !c.terminado; }).length;
   var gastado = cs.filter(function(c){ return c.estado === 'acceso'; }).reduce(function(s,c){ return s + (+c.monto||0); }, 0);
   var desde = p.creado ? new Date(p.creado).toLocaleDateString('es-MX',{month:'long', year:'numeric'}) : '';
   var opt = function(v){ return PAISES.map(function(x){ return '<option'+(x===v?' selected':'')+'>'+x+'</option>'; }).join('') + (v && PAISES.indexOf(v) < 0 ? '<option selected>'+esc(v)+'</option>' : ''); };
-  el.innerHTML = '<div data-tv>'+tarjetaTransmision()+'</div>' + (!p.correo ? '<div class="est pen" style="margin-bottom:16px"><span class="ic">✉️</span><div><b>Agrega tu correo</b><p>Así te llega tu acceso y recuperas tu cuenta tú solo si olvidas la contraseña. Ponlo en "Mis datos".</p></div></div>' : '') + (p.temporal ? '<div class="est pen" style="margin-bottom:16px"><span class="ic">🔑</span><div><b>Estás usando una contraseña temporal</b><p>Cámbiala por una tuya en "Seguridad", aquí abajo.</p></div></div>' : '')
+  el.innerHTML = '<div data-tv>'+tarjetaTransmision()+'</div><div data-marcador>'+marcadorHTML()+'</div>' + (!p.correo ? '<div class="est pen" style="margin-bottom:16px"><span class="ic">✉️</span><div><b>Agrega tu correo</b><p>Así te llega tu acceso y recuperas tu cuenta tú solo si olvidas la contraseña. Ponlo en "Mis datos".</p></div></div>' : '') + (p.temporal ? '<div class="est pen" style="margin-bottom:16px"><span class="ic">🔑</span><div><b>Estás usando una contraseña temporal</b><p>Cámbiala por una tuya en "Seguridad", aquí abajo.</p></div></div>' : '')
     + '<div class="perfil-cab"><label class="foto-b" title="Cambiar foto">'+avatar(p, true)+'<span class="lapiz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></span><input type="file" accept="image/*" hidden id="pf-foto"></label>'
     + '<div style="min-width:0;flex:1"><h1>'+esc(p.nombre)+'</h1><p>'+esc([p.ciudad, p.estado].filter(Boolean).join(', '))+(desde?'<br>Miembro desde '+esc(desde.replace(' de ',' ')):'')+'</p></div>'
     + '</div>'

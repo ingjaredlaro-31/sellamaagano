@@ -13998,7 +13998,7 @@ function rngDe(seed){
 function cotejarGrupo(gallos, d, rng, prev){
   const n = gallos.length; if(n<2) return {pares:[], sueltos:gallos.slice()};
   const tol = d.tolerancia + 1e-6;
-  const ok = (a,b) => a.pid!==b.pid && !excluidos(d,a.pid,b.pid) && Math.abs(a.peso-b.peso) <= tol;
+  const ok = (a,b) => a.pid!==b.pid && !!a.ob===!!b.ob && !excluidos(d,a.pid,b.pid) && Math.abs(a.peso-b.peso) <= tol;
   const costo = (a,b) => (a.peso-b.peso)**2;
   const iters = Math.max(12, Math.min(260, Math.floor(6e6/(n*n+1))));
   let mejor = null;
@@ -14082,14 +14082,21 @@ function quitarRepetidos(pares, ok, costo, prev){
   if(prev) pares.forEach(([a,b]) => prev.set(k(a,b), (prev.get(k(a,b))||0)+1));
 }
 function asignarRondas(d){
-  const K = Math.max(1, d.gallosPorPartido|0);
+  const K = Math.max(1, d.gallosPorPartido|0), N = Math.min(K, d.obligatorios|0);
+  const usaOb = N>0 && d.partidos.some(p=>p.gallos.some(g=>g.ob));
   const r = {};
   d.partidos.forEach(p=>{
     const gs = p.gallos.filter(g=>g.peso!==''&&g.peso!=null&&!isNaN(g.peso));
     const fijos = new Set();
     gs.forEach(g=>{ if(g.ronda && g.ronda<=K){ r[g.id]=g.ronda; fijos.add(g.ronda); } });
     const libres = []; for(let k=1;k<=K;k++) if(!fijos.has(k)) libres.push(k);
-    gs.filter(g=>!(g.ronda && g.ronda<=K)).sort((a,b)=>a.peso-b.peso).forEach((g,i)=>{ r[g.id] = libres[i] ?? (K + 1 + i); });
+    const sueltos = gs.filter(g=>!(g.ronda && g.ronda<=K)).sort((a,b)=>a.peso-b.peso);
+    if(usaOb){ // rondas obligatorias: los obligatorios van en las primeras N rondas y los libres después
+      let extra = K + 1;
+      const lo = libres.filter(k=>k<=N), ll = libres.filter(k=>k>N);
+      sueltos.filter(g=>g.ob).forEach((g,i)=>{ r[g.id] = lo[i] ?? (ll.length > sueltos.filter(x=>!x.ob).length ? ll.pop() : extra++); });
+      sueltos.filter(g=>!g.ob).forEach((g,i)=>{ r[g.id] = ll[i] ?? extra++; });
+    } else sueltos.forEach((g,i)=>{ r[g.id] = libres[i] ?? (K + 1 + i); });
   });
   return r;
 }
@@ -14280,6 +14287,7 @@ function vConfigDerby(d){
       <option value="libre" ${d.modo==='libre'?'selected':''}>Libre por peso</option>
       <option value="rondas" ${d.modo==='rondas'?'selected':''}>Por rondas (1 pelea por partido en cada ronda)</option></select></label>
     <label class="f"><span>Tolerancia de peso (${uDif()})</span><input type="number" step="any" min="0" id="d-tol" data-dset="tolerancia" data-type="dif" value="${tolVis(d.tolerancia)}"></label>
+    <label class="f"><span>Pesos / rondas obligatorias por partido</span><input type="number" min="0" max="10" id="d-obl" data-dset="obligatorios" data-type="num" value="${d.obligatorios||0}"><small class="muted" style="display:block;margin-top:4px">Los gallos marcados como <b>Oblig.</b> solo pelean contra otro obligatorio. En modo <b>por rondas</b> pelean en las primeras rondas (ej. 3 = rondas 1, 2 y 3) y los demás gallos después. 0 = no hay.</small></label>
     <label class="chk" style="grid-column:1/-1;align-items:flex-start"><input type="checkbox" id="d-rep" data-dset="evitarRepetir" ${d.evitarRepetir?'checked':''}> <span><b>Evitar que dos partidos se enfrenten más de una vez</b><br><span class="small muted">Cuando un partido lleva 4 o 5 entradas, el cotejo busca rivales distintos para cada gallo, siempre dentro de la tolerancia.</span></span></label>
     <label class="f"><span>Peso mínimo (${uPeso()})</span><input type="text" inputmode="decimal" id="d-pmin" data-dset="pesoMin" data-type="peso" value="${d.pesoMin!==''?esc(pesoInput(d.pesoMin)):''}" placeholder="opcional"></label>
     <label class="f"><span>Peso máximo (${uPeso()})</span><input type="text" inputmode="decimal" id="d-pmax" data-dset="pesoMax" data-type="peso" value="${d.pesoMax!==''?esc(pesoInput(d.pesoMax)):''}" placeholder="opcional"></label>
@@ -14334,7 +14342,7 @@ function vPartidos(d){
         <button class="icon-btn" title="Cambiar código" aria-label="Cambiar código" data-act="cambiar-codigo" data-pid="${p.id}">${ICON.shuffle}</button>
         <button class="icon-btn" title="Reporte PDF del partido" aria-label="Reporte PDF del partido" data-act="pdf-partido" data-pid="${p.id}">${ICON.dl}</button>
         <button class="icon-btn" title="Copiar mensaje para WhatsApp" aria-label="Copiar mensaje para WhatsApp" data-act="msg-partido" data-pid="${p.id}">${ICON.copy}</button>
-        ${p.gallos.length!==K ? `<span class="chip warn">${p.gallos.length} de ${K} gallos</span>` : `<span class="chip ok">${K} gallos</span>`}
+        ${p.gallos.length!==K ? `<span class="chip warn">${p.gallos.length} de ${K} gallos</span>` : `<span class="chip ok">${K} gallos</span>`}${(d.obligatorios|0)>0 ? (()=>{ const n = p.gallos.filter(g=>g.ob).length; return `<span class="chip ${n===(d.obligatorios|0)?'ok':'warn'}" title="Pesos obligatorios marcados">${n} de ${d.obligatorios} oblig.</span>`; })() : (p.gallos.some(g=>g.ob)?`<span class="chip">${p.gallos.filter(g=>g.ob).length} oblig.</span>`:'')}
         <label class="chk"><input type="checkbox" id="p-pag-${p.id}" data-pset="pagado" data-pid="${p.id}" ${p.pagado?'checked':''}> Pagado</label>
         <button class="icon-btn" title="Eliminar partido" aria-label="Eliminar partido" data-act="del-partido" data-pid="${p.id}">${ICON.trash}</button>
       </div>
@@ -14345,12 +14353,13 @@ function vPartidos(d){
         <label class="f"><span>Grupo de compadres <span class="muted" style="font-weight:500">(no pelean entre ellos)</span></span><input type="text" id="p-gru-${p.id}" data-pset="grupo" data-pid="${p.id}" value="${esc(p.grupo||'')}" list="dl-grupos" placeholder="Ej. Compadres Ruiz"></label>
       </div>
       <div class="tw"><table>
-        <thead><tr><th>#</th><th>Anillo / placa</th><th>Peso (${uPeso()})</th><th>Color / plumaje</th>${d.modo==='rondas'?'<th>Ronda</th>':''}<th>Nota</th><th></th></tr></thead>
+        <thead><tr><th>#</th><th>Anillo / placa</th><th>Peso (${uPeso()})</th><th class="c" title="Peso obligatorio: solo pelea contra otro obligatorio">Oblig.</th><th>Color / plumaje</th>${d.modo==='rondas'?'<th>Ronda</th>':''}<th>Nota</th><th></th></tr></thead>
         <tbody>${p.gallos.map((g,gi)=>`<tr>
           <td class="num muted"><div class="row" style="gap:6px;flex-wrap:nowrap">${gi+1}${EN_NUBE?`<label class="foto-btn ${g.foto?'con':''}" for="gf-${g.id}" title="${g.foto?'Cambiar foto':'Tomar foto del gallo'}">${g.foto?miniFoto(g):'📷'}</label><input type="file" accept="image/*" capture="environment" id="gf-${g.id}" hidden data-act-change="foto-gallo" data-pid="${p.id}" data-gid="${g.id}">`:''}</div></td>
           <td><input type="text" id="g-an-${g.id}" data-gset="anillo" data-pid="${p.id}" data-gid="${g.id}" value="${esc(g.anillo||'')}" style="min-width:90px"></td>
           <td><div class="row" style="flex-wrap:nowrap"><input type="text" inputmode="decimal" id="g-pe-${g.id}" data-gset="peso" data-pid="${p.id}" data-gid="${g.id}" value="${g.peso!==''&&g.peso!=null ? esc(pesoInput(g.peso)) : ''}" style="width:100px" class="num">
             ${fueraRango(g)?'<span class="chip bad">Fuera de rango</span>':''}${enPelea.has(g.id)?'<span class="chip acc" title="Ya está en el cotejo">Cotejado</span>':''}</div></td>
+          <td class="c"><input type="checkbox" id="g-ob-${g.id}" data-gset="ob" data-pid="${p.id}" data-gid="${g.id}" ${g.ob?'checked':''} title="Peso obligatorio" aria-label="Peso obligatorio" style="width:22px;height:22px;accent-color:#b8860b"></td>
           <td><input type="text" id="g-co-${g.id}" data-gset="color" data-pid="${p.id}" data-gid="${g.id}" value="${esc(g.color||'')}" style="min-width:100px"></td>
           ${d.modo==='rondas'?`<td><select id="g-ro-${g.id}" data-gset="ronda" data-pid="${p.id}" data-gid="${g.id}" style="width:90px"><option value="">Auto</option>${Array.from({length:K},(_,k)=>`<option value="${k+1}" ${g.ronda==k+1?'selected':''}>${k+1}</option>`).join('')}</select></td>`:''}
           <td><input type="text" id="g-no-${g.id}" data-gset="nota" data-pid="${p.id}" data-gid="${g.id}" value="${esc(g.nota||'')}" style="min-width:100px"></td>
@@ -14489,7 +14498,7 @@ function vPeleas(d){
   <div class="tw"><table><thead><tr><th class="c">#</th>${rondas.length>1?'<th>Ronda</th>':''}<th><span class="lado la"></span> ${esc(a.ladoA)}</th><th class="r">Peso</th><th><span class="lado lb"></span> ${esc(a.ladoB)}</th><th class="r">Peso</th><th>Resultado</th><th class="r">Tiempo</th></tr></thead><tbody>
   ${d.peleas.filter(x=>S.ronda==='todas'||x.ronda==S.ronda).map(x=>{ const XA=mg[x.a], XB=mg[x.b];
     const chip = x.res==='a'?`<span class="chip ra">${esc(a.ladoA)}</span>`:x.res==='b'?`<span class="chip rb">${esc(a.ladoB)}</span>`:x.res==='t'?'<span class="chip warn">Tabla</span>':x.res==='x'?'<span class="chip">No se jugó</span>':x.saltada?'<span class="chip warn">⏭ Saltada</span>':'<span class="chip">Pendiente</span>';
-    return `<tr class="click ${x.id===p.id?'sel':''}" data-act="ver-pelea" data-pelea="${x.id}"><td class="c num"><b>${x.num}</b></td>${rondas.length>1?`<td class="num">${x.ronda}</td>`:''}
+    return `<tr class="click ${x.id===p.id?'sel':''}" data-act="ver-pelea" data-pelea="${x.id}"><td class="c num"><b>${x.num}</b>${XA&&XA.ob?'<div class="chip" style="font-size:.68rem;padding:1px 6px;margin-top:2px;color:#b8860b">OBLIG.</div>':''}</td>${rondas.length>1?`<td class="num">${x.ronda}</td>`:''}
       <td style="${x.res==='a'?'font-weight:700':''}">${XA?esc(XA.pnombre):'—'}${XA&&XA.anillo?` <span class="small muted">#${esc(XA.anillo)}</span>`:''}</td><td class="r num">${XA?fPeso(XA.peso):''}</td>
       <td style="${x.res==='b'?'font-weight:700':''}">${XB?esc(XB.pnombre):'—'}${XB&&XB.anillo?` <span class="small muted">#${esc(XB.anillo)}</span>`:''}</td><td class="r num">${XB?fPeso(XB.peso):''}</td>
       <td>${chip}</td><td class="r num">${x.tiempo!=null?fTiempo(x.tiempo):''}</td></tr>`; }).join('')}
@@ -16304,7 +16313,7 @@ function verificarSorteo(d){
   const c = JSON.parse(JSON.stringify(d)); const P = d.cotejoPub;
   if(P && P.snap){ // con los pesos y reglas del momento de publicar
     const O = P.orig ? P.orig.pesos : P.snap.pesos;
-    c.partidos.forEach(p=>{ p.gallos = p.gallos.filter(g=>!P.orig || O[g.id]); p.gallos.forEach(g=>{ if(O[g.id]) g.peso = O[g.id][0]; }); });
+    c.partidos.forEach(p=>{ p.gallos = p.gallos.filter(g=>!P.orig || O[g.id]); p.gallos.forEach(g=>{ if(O[g.id]){ g.peso = O[g.id][0]; if(O[g.id].length>3) g.ob = !!O[g.id][3]; } }); });
     if(P.orig){ c.tolerancia = P.orig.tol; c.gallosPorPartido = P.orig.gpp; c.modo = P.orig.modo; if(P.orig.exc) c.excepciones = P.orig.exc; if('rep' in P.orig) c.evitarRepetir = P.orig.rep; if(P.orig.grupos) c.partidos.forEach(p=>{ p.grupo = P.orig.grupos[p.id] || ''; }); }
   }
   hacerCotejo(c, P && P.semilla ? P.semilla : d.semilla);
@@ -16318,7 +16327,7 @@ async function publicarCotejo(d){
   const huella = await huellaDe(canonCotejo(d));
   const f = new Date();
   const snap = snapCotejo(d);
-  const todos = {}; d.partidos.forEach(p=>p.gallos.forEach(g=>{ todos[g.id] = [g.peso, g.anillo||'', p.id]; }));
+  const todos = {}; d.partidos.forEach(p=>p.gallos.forEach(g=>{ todos[g.id] = [g.peso, g.anillo||'', p.id, g.ob?1:0]; }));
   const orig = {peleas: snap.peleas, pesos: todos, tol: d.tolerancia, gpp: d.gallosPorPartido, modo: d.modo, rep: !!d.evitarRepetir, exc: JSON.parse(JSON.stringify(d.excepciones||[])), grupos: Object.fromEntries(d.partidos.map(p=>[p.id, p.grupo||'']))};
   d.cotejoPub = {en: f.getTime(), folio: 'SLG-' + f.toISOString().slice(0,10).replace(/-/g,'') + '-' + huella.slice(0,5).toUpperCase(), semilla: d.semilla, semillaActual: d.semilla, huella, coincide: ver.ok, snap, orig};
   d.bitacora = d.bitacora || []; d.bitacora.push({f: f.getTime(), tipo:'publicado', motivo:'Cotejo publicado', cambios:[`Folio ${d.cotejoPub.folio} · sorteo No. ${d.semilla} · ${d.peleas.length} peleas · huella ${huella.slice(0,16)}`]});
@@ -16348,7 +16357,7 @@ async function pdfActa(d){
   doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(80,86,96);
   doc.text(L1(`${fFecha(d.fecha)}${d.lugar?' · '+d.lugar:''}${a.palenque?' · '+a.palenque:''}`), 10, 43);
   const info = [['Folio', P.folio||'SIN PUBLICAR'], ['Sorteo No.', P.semilla||d.semilla||'—'], ['Publicado', P.en?new Date(P.en).toLocaleString('es-MX'):'—'], ['Huella digital (SHA-256)', P.huella||'—'],
-    ['Reglas', `${d.gallosPorPartido} gallos por partido · tolerancia ${fDif(d.tolerancia)} · ${d.modo==='rondas'?'por rondas':'libre por peso'}${d.evitarRepetir?' · sin repetir contrarios cuando se puede':''}`],
+    ['Reglas', `${d.gallosPorPartido} gallos por partido · tolerancia ${fDif(d.tolerancia)} · ${d.modo==='rondas'?'por rondas':'libre por peso'}${d.evitarRepetir?' · sin repetir contrarios cuando se puede':''}${(d.obligatorios|0)>0?' · '+d.obligatorios+' pesos obligatorios por partido (solo contra obligatorios)':''}`],
     ['Registro', `${d.partidos.length} partidos · ${d.partidos.reduce((s,p)=>s+p.gallos.length,0)} gallos · ${d.peleas.length} peleas`],
     ['Grupos de compadres', (()=>{ const g = {}; d.partidos.forEach(p=>{ const k = normGrupo(p.grupo); if(k) (g[k] = g[k] || {t:String(p.grupo).trim(), ps:[]}).ps.push(p.nombre); }); return Object.values(g).map(x=>`${x.t}: ${x.ps.join(', ')}`).join('; ') || 'Ninguno'; })()],
     ['Excepciones', (d.excepciones||[]).map(([x,y])=>{ const px=d.partidos.find(p=>p.id===x), py=d.partidos.find(p=>p.id===y); return px&&py?`${px.nombre} no pelea con ${py.nombre}`:''; }).filter(Boolean).join('; ') || 'Ninguna'],
@@ -16832,8 +16841,8 @@ document.addEventListener('click', async e=>{
     case 'acc-cupo': try{ await accApi('accion', {pid:t.dataset.pid, accion:'cupo', n:+t.dataset.n}); }catch(e2){ toast(e2.message); } accCargar(); break;
     case 'acc-lib': try{ await accApi('accion', {pid:t.dataset.pid, accion:'liberar', disp:t.dataset.disp}); toast('Dispositivo quitado'); }catch(e2){ toast(e2.message); } accCargar(); break;
     case 'acc-x': try{ const r2 = await accApi('accion', {pid:t.dataset.pid, accion:t.dataset.a}); toast({'liberar-todos':'Listo: se sacó a todos','bloquear':'Acceso bloqueado','desbloquear':'Acceso desbloqueado','codigo':'Código de pantalla: '+(r2.acceso&&r2.acceso.codigo||'')}[t.dataset.a]||'Listo'); }catch(e2){ toast(e2.message); } accCargar(); break;
-    case 'cot-publicar': { const mgP = mapaGallos(d), enP = [...gallosEnPelea(d)].map(id=>mgP[id]).filter(Boolean); const sinAn = enP.filter(g=>!String(g.anillo||'').trim()).length, sinFo = EN_NUBE ? enP.filter(g=>!g.foto).length : 0;
-      confirmar('Publicar cotejo oficial', (sinAn||sinFo ? `<div class="chip warn" style="white-space:normal;display:block;padding:10px 12px;border-radius:10px;margin:0 0 10px">⚠️ Faltan datos: ${sinAn?`<b>${sinAn}</b> gallo${sinAn===1?'':'s'} sin número de anillo`:''}${sinAn&&sinFo?' y ':''}${sinFo?`<b>${sinFo}</b> sin foto`:''}. Para que sea lo más legal, anótalos antes de publicar (en Partidos).</div>` : '<div class="chip ok" style="display:block;padding:8px 12px;border-radius:10px;margin:0 0 10px">✓ Todos los gallos tienen anillo' + (EN_NUBE?' y foto':'') + '.</div>') + 'Queda con <b>folio, número de sorteo y huella digital</b>. Desde ahora, cualquier cambio a las peleas, pesos o anillos necesita un <b>motivo</b> y queda en la bitácora que ven los partidos. Los resultados se capturan normal.', 'Publicar', async ()=>{ await publicarCotejo(d); toast('Cotejo publicado · Folio ' + d.cotejoPub.folio); }); break; }
+    case 'cot-publicar': { const mgP = mapaGallos(d), enP = [...gallosEnPelea(d)].map(id=>mgP[id]).filter(Boolean); const nOb = d.obligatorios|0, malOb = nOb>0 ? d.partidos.filter(p=>p.gallos.filter(g=>g.ob).length!==nOb).map(p=>p.nombre) : []; const sinAn = enP.filter(g=>!String(g.anillo||'').trim()).length, sinFo = EN_NUBE ? enP.filter(g=>!g.foto).length : 0;
+      confirmar('Publicar cotejo oficial', (malOb.length ? `<div class="chip warn" style="white-space:normal;display:block;padding:10px 12px;border-radius:10px;margin:0 0 10px">⚠️ Estos partidos no tienen ${nOb} pesos obligatorios marcados: <b>${malOb.map(esc).join(', ')}</b>.</div>` : '') + (sinAn||sinFo ? `<div class="chip warn" style="white-space:normal;display:block;padding:10px 12px;border-radius:10px;margin:0 0 10px">⚠️ Faltan datos: ${sinAn?`<b>${sinAn}</b> gallo${sinAn===1?'':'s'} sin número de anillo`:''}${sinAn&&sinFo?' y ':''}${sinFo?`<b>${sinFo}</b> sin foto`:''}. Para que sea lo más legal, anótalos antes de publicar (en Partidos).</div>` : '<div class="chip ok" style="display:block;padding:8px 12px;border-radius:10px;margin:0 0 10px">✓ Todos los gallos tienen anillo' + (EN_NUBE?' y foto':'') + '.</div>') + 'Queda con <b>folio, número de sorteo y huella digital</b>. Desde ahora, cualquier cambio a las peleas, pesos o anillos necesita un <b>motivo</b> y queda en la bitácora que ven los partidos. Los resultados se capturan normal.', 'Publicar', async ()=>{ await publicarCotejo(d); toast('Cotejo publicado · Folio ' + d.cotejoPub.folio); }); break; }
     case 'cot-corregir': modal(`<h3>Corregir cotejo publicado</h3><p class="small muted" style="margin:0">Escribe por qué se va a cambiar. Todo lo que cambies en los próximos 15 minutos queda en la bitácora con este motivo, y los partidos lo pueden ver.</p><label class="f"><span>Motivo</span><textarea id="cot-mot" rows="3" placeholder="Ej. El gallo anillo 125 no dio el peso en la báscula oficial; se cambia por el 127."></textarea></label><p class="err" id="cot-err"></p><div class="row" style="justify-content:flex-end"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn pri" data-act="cot-motivo-ok">Abrir corrección</button></div>`); break;
     case 'cot-motivo-ok': { const m = ($('#cot-mot')||{}).value||''; if(m.trim().length < 8){ $('#cot-err').textContent = 'Escribe un motivo claro (mínimo 8 letras).'; break; }
       S.desb = {id:d.id, hasta: Date.now() + 15*60000, motivo: m.trim()}; d.bitacora = d.bitacora||[]; d.bitacora.push({f:Date.now(), tipo:'desbloqueo', motivo:m.trim(), cambios:[]}); cerrarModal(); guardarDerby(d); toast('Corrección abierta por 15 minutos'); break; }
@@ -17208,6 +17217,7 @@ document.addEventListener('change', async e=>{
     const k = t.dataset.gset;
     if(k==='peso'){ const v = t.value.trim()==='' ? '' : pPeso(t.value); if(v!=='' && isNaN(v)){ toast(`Peso no válido. Usa ${S.ajustes.unidad==='lboz'?'libras.onzas, por ejemplo 4.08':'gramos, por ejemplo 2150'}`); render(); return; } g.peso = v; }
     else if(k==='ronda'){ g.ronda = t.value ? +t.value : ''; }
+    else if(k==='ob'){ g.ob = t.checked; guardarDerby(d); render(); return; }
     else g[k] = t.value;
     guardarDerby(d); return;
   }

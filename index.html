@@ -13982,6 +13982,19 @@ function comodinesPDF(doc, y, d, A, B, marco){
     body: cs.map((g,i)=>[`C${i+1}`, L1(g.pnombre||''), L1(g.anillo||''), L1(fPeso(g.peso)), L1(g.color||''), g.ob?'Sí':'']),
     styles:{fontSize:9.5, cellPadding:2.2}, columnStyles:{0:{halign:'center', fontStyle:'bold', cellWidth:18}, 3:{halign:'right'}, 5:{halign:'center'}}}, A, B, marco) + 8;
 }
+function nomCom(p, g){ return (g.pnombre||'') + (p.comodin && p.comodin===g.id ? ' (COMODÍN)' : ''); }
+function partidosCero(d, perd){
+  if(perd===-1) return d.partidos.map(p=>p.id);
+  return calcularTabla(d).filter(f=>f.pts===0 && (perd ? f.pe===perd : (f.g+f.t+f.pe)>0)).map(f=>f.p.id);
+}
+function rivalesCero(d, gid, perd){
+  const mg = mapaGallos(d), g = mg[gid]; if(!g) return [];
+  const cero = new Set(partidosCero(d, perd)), jugado = new Set(), pend = new Set();
+  d.peleas.forEach(p=>{ (p.res ? jugado : pend).add(p.a); (p.res ? jugado : pend).add(p.b); });
+  return Object.values(mg).filter(o=>cero.has(o.pid) && o.pid!==g.pid && !excluidos(d,g.pid,o.pid) && o.peso!=='' && o.peso!=null && !isNaN(o.peso))
+    .map(o=>({o, dif:Math.abs(o.peso-g.peso), est: pend.has(o.id) ? 'pend' : jugado.has(o.id) ? 'jug' : 'libre'}))
+    .sort((x,y)=>x.dif-y.dif);
+}
 function sinPareja(d){
   const en = gallosEnPelea(d), out=[];
   d.partidos.forEach(p=>p.gallos.forEach(g=>{ if(!en.has(g.id) && g.peso!=='' && g.peso!=null && !isNaN(g.peso) && !(d.obAparte && g.ob)) out.push(g.id); }));
@@ -14462,7 +14475,7 @@ function vCotejo(d){
           <b>${G?esc(G.pnombre||'(sin nombre)'):'—'}${G&&G.ob?' <span class="ob-tag">OBLIGATORIO</span>':''}</b><small>${G?`${G.anillo?'Anillo '+esc(G.anillo)+' · ':''}${fPeso(G.peso)}${G.color?' · '+esc(G.color):''}`:''}</small></button>`;
         const pct = Math.min(100, d.tolerancia ? dif/d.tolerancia*100 : 0);
         return `<div class="pareo"><div class="medal">${p.num}</div>${slot(A,'a')}<div class="vs">VS</div>${slot(B,'b')}
-          <div class="dif"><span class="chip ${nivel}">${fDif(dif)}</span><span class="dbar" title="Diferencia contra la tolerancia"><i style="width:${pct}%;background:var(--${nivel})"></i></span>${pr.map(x=>`<span class="chip bad">${x}</span>`).join('')}
+          <div class="dif">${p.comodin?'<span class="chip warn">COMODÍN</span>':''}<span class="chip ${nivel}">${fDif(dif)}</span><span class="dbar" title="Diferencia contra la tolerancia"><i style="width:${pct}%;background:var(--${nivel})"></i></span>${pr.map(x=>`<span class="chip bad">${x}</span>`).join('')}
           ${p.res?`<span class="chip">${resTxt(p)}</span>`:`<button class="icon-btn" title="Deshacer esta pelea" aria-label="Deshacer esta pelea" data-act="del-pelea" data-pelea="${p.id}">${ICON.trash}</button>`}</div></div>`;
       }).join('');
       h += `</div>`;
@@ -14478,7 +14491,7 @@ function vCotejo(d){
         return `<tr class="${S.pick&&S.pick.libre===g.id?'sel':''}"><td><input type="checkbox" class="chk" id="sel-${g.id}" data-act="sel" data-gid="${g.id}" ${S.sel.has(g.id)?'checked':''} aria-label="Marcar"></td>
           <td><b>${esc(g.pnombre)}</b> <span class="chip warn">COMODÍN</span>${g.ob?' <span class="ob-tag">OBLIGATORIO</span>':''}</td><td>${esc(g.anillo||'—')}</td><td class="r num">${fPeso(g.peso)}</td>
           <td class="small muted">${cerca?`${esc(cerca.pnombre)} · ${fPeso(cerca.peso)} (${fDif(Math.abs(cerca.peso-g.peso))})`:'—'}</td>
-          <td class="r"><button class="btn sm" data-act="pick-libre" data-gid="${g.id}">${ICON.swap} Intercambiar</button></td></tr>`;}).join('')}
+          <td class="r" style="white-space:nowrap"><button class="btn sm pri" data-act="com-cero" data-gid="${g.id}">Rival de 0 puntos</button> <button class="btn sm" data-act="pick-libre" data-gid="${g.id}">${ICON.swap} Intercambiar</button></td></tr>`;}).join('')}
       </tbody></table></div>` : '<p class="small muted" style="margin:0">Todos los gallos pesados tienen pelea.</p>'}</div>`;
   }
   return h;
@@ -16138,7 +16151,7 @@ async function pdfPrograma(d, tipo){
     if(pub){
       y = tablaPDF(doc, {startY:y,
         head:[['#', L1(a.ladoA.toUpperCase()), 'Peso', '', L1(a.ladoB.toUpperCase()), 'Peso', 'Ganador']],
-        body: ps.map(p=>{ const X=mg[p.a]||{}, Y=mg[p.b]||{}; return [p.num, L1(X.pnombre||''), L1(fPeso(X.peso)), 'vs', L1(Y.pnombre||''), L1(fPeso(Y.peso)), L1(res(p))]; }),
+        body: ps.map(p=>{ const X=mg[p.a]||{}, Y=mg[p.b]||{}; return [p.num, L1(nomCom(p,X)), L1(fPeso(X.peso)), 'vs', L1(nomCom(p,Y)), L1(fPeso(Y.peso)), L1(res(p))]; }),
         styles:{fontSize:10.5, cellPadding:2.6, minCellHeight:9, valign:'middle'},
         columnStyles:{0:{halign:'center', fontStyle:'bold', cellWidth:11, fontSize:12}, 1:{fontStyle:'bold'}, 2:{halign:'right', cellWidth:22}, 3:{halign:'center', cellWidth:9, textColor:[167,122,30], fontStyle:'bold'}, 4:{fontStyle:'bold'}, 5:{halign:'right', cellWidth:22}, 6:{halign:'center', cellWidth:28}},
         didParseCell: c => { if(c.section==='head'){ if(c.column.index===1||c.column.index===2) c.cell.styles.fillColor = A; if(c.column.index===4||c.column.index===5) c.cell.styles.fillColor = B; if(c.column.index===6) c.cell.styles.halign='center'; }
@@ -16147,7 +16160,7 @@ async function pdfPrograma(d, tipo){
     } else {
       y = tablaPDF(doc, {startY:y,
         head:[['#', L1(a.ladoA), 'Anillo', 'Peso', L1(a.ladoB), 'Anillo', 'Peso', 'Dif.', 'Resultado', 'Tiempo']],
-        body: ps.map(p=>{ const X=mg[p.a]||{}, Y=mg[p.b]||{}; return [p.num, L1(X.pnombre||''), L1(X.anillo||''), L1(fPeso(X.peso)), L1(Y.pnombre||''), L1(Y.anillo||''), L1(fPeso(Y.peso)), L1(fDif(Math.abs((X.peso||0)-(Y.peso||0)))), L1(res(p)), p.tiempo!=null?fTiempo(p.tiempo):'']; }),
+        body: ps.map(p=>{ const X=mg[p.a]||{}, Y=mg[p.b]||{}; return [p.num, L1(nomCom(p,X)), L1(X.anillo||''), L1(fPeso(X.peso)), L1(nomCom(p,Y)), L1(Y.anillo||''), L1(fPeso(Y.peso)), L1(fDif(Math.abs((X.peso||0)-(Y.peso||0)))), L1(res(p)), p.tiempo!=null?fTiempo(p.tiempo):'']; }),
         styles:{fontSize:8.6, cellPadding:2, minCellHeight:8, valign:'middle'},
         columnStyles:{0:{halign:'center', fontStyle:'bold', cellWidth:9}, 3:{halign:'right'}, 6:{halign:'right'}, 7:{halign:'right', cellWidth:13}, 8:{halign:'center', cellWidth:22}, 9:{halign:'center', cellWidth:15}},
         didParseCell: c => { if(c.section==='head'){ if(c.column.index===1) c.cell.styles.fillColor = A; if(c.column.index===4) c.cell.styles.fillColor = B; }
@@ -17027,7 +17040,30 @@ document.addEventListener('click', async e=>{
       if(p.gallos.some(g=>en.has(g.id))){ toast('Este partido ya está en el cotejo. Vuelve a cotejar o deshaz sus peleas primero.'); break; }
       confirmar('Eliminar partido', `Se quitará <b>${esc(p.nombre||'(sin nombre)')}</b> y sus ${p.gallos.length} gallos.`, 'Eliminar', ()=>{ d.partidos = d.partidos.filter(x=>x!==p); d.excepciones = d.excepciones.filter(x=>!x.includes(p.id)); guardarDerby(d); }, true); break; }
     case 'add-gallo': { const p = d.partidos.find(x=>x.id===t.dataset.pid); const g={id:uid(),anillo:'',peso:'',color:'',nota:'',ronda:''}; p.gallos.push(g); guardarDerby(d); requestAnimationFrame(()=>requestAnimationFrame(()=>{ const el=document.getElementById('g-an-'+g.id); if(el) el.focus(); })); break; }
-    case 'del-gallo': { if(gallosEnPelea(d).has(t.dataset.gid)){ toast('Ese gallo ya está en el cotejo. Deshaz su pelea primero.'); break; } const p = d.partidos.find(x=>x.id===t.dataset.pid); p.gallos = p.gallos.filter(g=>g.id!==t.dataset.gid); guardarDerby(d); break; }
+    case 'del-gallo': { const gid = t.dataset.gid, pid = t.dataset.pid;
+      if(gallosEnPelea(d).has(gid)){ const ps = d.peleas.filter(x=>x.a===gid||x.b===gid), conR = ps.some(x=>x.res), pub = !!d.cotejoPub;
+        const g = (d.partidos.find(x=>x.id===pid)||{gallos:[]}).gallos.find(x=>x.id===gid) || {};
+        modal(`<h3>Quitar gallo del cotejo</h3><p class="muted" style="margin:0 0 10px">El gallo${g.anillo?' anillo <b>'+esc(g.anillo)+'</b>':''} está en la pelea <b>#${ps.map(x=>x.num).join(', #')}</b>${conR?' que <b>ya tiene resultado</b>':''}.</p>
+          <p class="small" style="margin:0 0 12px">Elige cómo:</p>
+          <div style="display:grid;gap:8px">
+            ${pub?'':`<button class="btn" data-act="del-gallo-ok" data-modo="pelea" data-gid="${esc(gid)}" data-pid="${esc(pid)}" style="justify-content:flex-start;text-align:left">🗑 <span><b>Borrar el gallo y su pelea</b><br><span class="small muted">Su rival queda como comodín. Las demás peleas no cambian.</span></span></button>`}
+            <button class="btn danger" data-act="del-gallo-ok" data-modo="todo" data-gid="${esc(gid)}" data-pid="${esc(pid)}" style="justify-content:flex-start;text-align:left">🔄 <span><b>Borrar el gallo y descotejar todo</b><br><span class="small" style="opacity:.85">Se borran todas las peleas para volver a cotejar parejo.${pub?' El cotejo publicado queda anotado en la bitácora.':''}</span></span></button>
+          </div>
+          <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-act="cerrar">Cancelar</button></div>`); break; }
+      const p = d.partidos.find(x=>x.id===pid); p.gallos = p.gallos.filter(g=>g.id!==gid); guardarDerby(d); break; }
+    case 'del-gallo-ok': { const gid = t.dataset.gid, p = d.partidos.find(x=>x.id===t.dataset.pid); cerrarModal(); if(!p) break;
+      const g = p.gallos.find(x=>x.id===gid) || {};
+      d.bitacora = d.bitacora || [];
+      if(t.dataset.modo==='todo'){
+        d.bitacora.push({f:Date.now(), tipo:'descotejo', motivo:`Se quitó el gallo ${g.anillo||''} de ${p.nombre||''}`, cambios:[`Se borraron ${d.peleas.length} peleas${d.cotejoPub?' del cotejo publicado '+(d.cotejoPub.folio||''):''}`]});
+        if(d.cotejoPub){ d.cotejosAnteriores = (d.cotejosAnteriores||[]).concat([{folio:d.cotejoPub.folio, semilla:d.cotejoPub.semilla, fin:Date.now(), motivo:'Se quitó un gallo'}]); d.cotejoPub = null; }
+        d.peleas = []; d.semilla = ''; d.cotejadoEn = null; d.enTurno = null; S.desb = null;
+        p.gallos = p.gallos.filter(x=>x.id!==gid); guardarDerby(d); toast('Gallo borrado y derby descotejado. Ve a Cotejo y toca "Hacer cotejo".');
+      } else {
+        d.peleas = d.peleas.filter(x=>x.a!==gid && x.b!==gid); renumerar(d);
+        p.gallos = p.gallos.filter(x=>x.id!==gid); guardarDerby(d); toast('Gallo y su pelea borrados. Su rival quedó como comodín.');
+      }
+      S.pick=null; S.sel.clear(); S.peleaSel=null; break; }
     case 'add-exc': { const a=$('#ex-a').value, b=$('#ex-b').value; if(a===b){ toast('Elige dos partidos distintos'); break; } if(excluidos(d,a,b)){ toast('Esa excepción ya existe'); break; } d.excepciones.push([a,b]); guardarDerby(d); break; }
     case 'del-exc': d.excepciones.splice(+t.dataset.i,1); guardarDerby(d); break;
     case 'importar': modal(`<h3>Pegar lista de partidos</h3><p class="small muted" style="margin:0">Un partido por renglón: el nombre y luego los pesos, separados por punto y coma, tabulador o coma. También puedes poner anillo y peso juntos como <b>anillo:peso</b>.</p>
@@ -17070,6 +17106,25 @@ document.addEventListener('click', async e=>{
       if(S.pick.libre) B.set(va); else if(nuevo.libre) A.set(vb); else { A.set(vb); B.set(va); }
       S.pick = null; S.sel.clear(); guardarDerby(d); toast('Gallos intercambiados'); break; }
     case 'pick-cancel': S.pick=null; render(); break;
+    case 'com-cero': { const gid=t.dataset.gid; const mg=mapaGallos(d), g=mg[gid]; if(!g) break;
+      const perd = t.dataset.perd!=null ? +t.dataset.perd : 2;
+      const cero = partidosCero(d, perd), lista = rivalesCero(d, gid, perd);
+      const tb = {}; calcularTabla(d).forEach(f=>tb[f.p.id]=f);
+      const estTxt = {pend:'Tiene pelea pendiente', jug:'Ya peleó', libre:'Sin pelea'};
+      modal(`<h3>Rival para el comodín</h3><p class="small muted" style="margin:0 0 10px"><b>${esc(g.pnombre)}</b> · ${fPeso(g.peso)}${g.anillo?' · anillo '+esc(g.anillo):''}. ${perd===-1?'Se buscan gallos de <b>todos los partidos</b>':`Se buscan gallos de los partidos con <b>0 puntos</b>${perd?` y <b>${perd} perdidas</b>`:''}`}, del peso más cercano al más lejano.</p>
+        <div class="row" style="gap:6px;margin:0 0 10px">${[2,3,0,-1].map(n=>`<button class="btn sm ${n===perd?'pri':''}" data-act="com-cero" data-gid="${gid}" data-perd="${n}">${n===-1?'Todos los partidos':n?n+' perdidas':'Todos con 0 puntos'}</button>`).join('')}</div>
+        ${!cero.length ? `<p>Ningún partido lleva 0 puntos${perd?` con ${perd} perdidas`:''} todavía. Captura resultados en <b>Peleas</b> o prueba otra opción de arriba.</p>` : !lista.length ? '<p>Los partidos con 0 puntos no tienen gallos que puedan pelear con este (mismo grupo o excepción).</p>' :
+        `<div class="tw" style="max-height:50vh;overflow:auto"><table><thead><tr><th>Partido</th><th class="r">Pts</th><th class="r">Perdidas</th><th>Anillo</th><th class="r">Peso</th><th class="r">Dif.</th><th>Estado</th><th></th></tr></thead><tbody>${lista.map(({o,dif,est})=>`<tr><td><b>${esc(o.pnombre)}</b></td><td class="r">${+((tb[o.pid]||{}).pts||0).toFixed(2)}</td><td class="r">${(tb[o.pid]||{}).pe||0}</td><td>${esc(o.anillo||'—')}</td><td class="r num" style="white-space:nowrap">${fPeso(o.peso)}</td><td class="r"><span class="chip ${dif>d.tolerancia+1e-6?'bad':'ok'}">${fDif(dif)}</span></td><td class="small muted">${estTxt[est]}</td><td class="r"><button class="btn sm pri" data-act="com-cero-ok" data-gid="${gid}" data-rid="${o.id}">Pelear</button></td></tr>`).join('')}</tbody></table></div>`}
+        <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-act="cerrar">Cerrar</button></div>`);
+      { const m=$('#modal-root .modal'); if(m){ m.style.maxWidth='760px'; m.style.width='96vw'; } }
+      break; }
+    case 'com-cero-ok': { const gid=t.dataset.gid, rid=t.dataset.rid; const mg=mapaGallos(d);
+      if(gallosEnPelea(d).has(gid)){ toast('Ese comodín ya tiene pelea'); cerrarModal(); break; }
+      const rn = d.modo==='rondas' ? Math.max(1, ...d.peleas.map(p=>p.ronda)) : 1;
+      const [x,y] = Math.random()<0.5 ? [gid,rid] : [rid,gid];
+      d.peleas.push({id:uid(), num:1e6, ronda:rn, a:x, b:y, res:null, tiempo:null, comodin:gid}); renumerar(d);
+      (d.bitacora=d.bitacora||[]).push({f:Date.now(), tipo:'comodin', motivo:'Pelea de comodín contra partido con 0 puntos', cambios:[`${mg[gid].pnombre} (${fPeso(mg[gid].peso)}) vs ${mg[rid].pnombre} (${fPeso(mg[rid].peso)})`]});
+      cerrarModal(); guardarDerby(d); toast('Pelea del comodín agregada al final'); break; }
     case 'sel': { const id=t.dataset.gid; if(t.checked) S.sel.add(id); else S.sel.delete(id); render(); break; }
     case 'manual': { const [x,y] = [...S.sel]; const mg = mapaGallos(d); const pr = problemas(d, mg[x], mg[y]);
       const crear = ()=>{ const rn = d.modo==='rondas' ? Math.max(1, ...d.peleas.map(p=>p.ronda)) : 1; d.peleas.push({id:uid(), num:1e6, ronda:rn, a:x, b:y, res:null, tiempo:null}); renumerar(d); S.sel.clear(); guardarDerby(d); toast('Pelea agregada al final'); };
